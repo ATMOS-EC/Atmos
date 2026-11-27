@@ -31,7 +31,10 @@ def inserir(dados: DadosSensores) -> None:
                 (estacao_id, temperatura, umidade, pressao, qualidade_ar, luminosidade, localizacao_id)
             VALUES (
                 %s, %s, %s, %s, %s, %s,
-                (SELECT localizacao_id FROM estacao_localizacao_ativa WHERE estacao_id = %s)
+                COALESCE(
+                    (SELECT localizacao_id FROM estacao_localizacao_ativa WHERE estacao_id = %s),
+                    1
+                )
             );
             """,
             (

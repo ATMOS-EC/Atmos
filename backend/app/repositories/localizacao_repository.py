@@ -1,10 +1,16 @@
+from app.config import ESTACAO_PADRAO
 from app.database import obter_conexao
+from app.models.localizacao import (
+    ID_LOCALIZACAO_PADRAO,
+    IDS_LOCALIZACOES_FIXAS,
+    LOCALIZACOES_FIXAS,
+)
 
 _esquema_verificado = False
 
 DDL_LOCALIZACOES = """
 CREATE TABLE IF NOT EXISTS localizacoes (
-    id SERIAL PRIMARY KEY,
+    id INTEGER PRIMARY KEY,
     nome VARCHAR(120) NOT NULL,
     latitude DOUBLE PRECISION NOT NULL,
     longitude DOUBLE PRECISION NOT NULL,
@@ -29,21 +35,35 @@ def garantir_tabelas_na_conexao(conexao) -> None:
     global _esquema_verificado
     if _esquema_verificado:
         return
+
     conexao.execute(DDL_LOCALIZACOES)
-    _esquema_verificado = True
 
-
-def criar_localizacao(nome: str, latitude: float, longitude: float) -> dict:
-    with obter_conexao() as conexao:
-        garantir_tabelas_na_conexao(conexao)
-        return conexao.execute(
+    for loc in LOCALIZACOES_FIXAS:
+        conexao.execute(
             """
-            INSERT INTO localizacoes (nome, latitude, longitude)
-            VALUES (%s, %s, %s)
-            RETURNING id, nome, latitude, longitude, criado_em;
+            INSERT INTO localizacoes (id, nome, latitude, longitude)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+                nome = EXCLUDED.nome,
+                latitude = EXCLUDED.latitude,
+                longitude = EXCLUDED.longitude;
             """,
-            (nome, latitude, longitude),
-        ).fetchone()
+            (loc["id"], loc["nome"], loc["latitude"], loc["longitude"]),
+        )
+
+    conexao.execute("DELETE FROM localizacoes WHERE id NOT IN (1, 2);")
+
+    conexao.execute(
+        """
+        INSERT INTO estacao_localizacao_ativa (estacao_id, localizacao_id, atualizado_em)
+        VALUES (%s, %s, CURRENT_TIMESTAMP)
+        ON CONFLICT (estacao_id) DO UPDATE SET
+            localizacao_id = COALESCE(estacao_localizacao_ativa.localizacao_id, EXCLUDED.localizacao_id);
+        """,
+        (ESTACAO_PADRAO, ID_LOCALIZACAO_PADRAO),
+    )
+
+    _esquema_verificado = True
 
 
 def listar_localizacoes(estacao_id: str) -> list[dict]:
@@ -57,7 +77,7 @@ def listar_localizacoes(estacao_id: str) -> list[dict]:
                 loc.latitude,
                 loc.longitude,
                 loc.criado_em,
-                COALESCE(ela.localizacao_id = loc.id, FALSE) AS ativa,
+                COALESCE(ela.localizacao_id, %s) = loc.id AS ativa,
                 (
                     SELECT COUNT(*)
                     FROM leituras l
@@ -67,16 +87,17 @@ def listar_localizacoes(estacao_id: str) -> list[dict]:
             FROM localizacoes loc
             LEFT JOIN estacao_localizacao_ativa ela
                 ON ela.estacao_id = %s
-            ORDER BY ativa DESC, loc.nome ASC, loc.id DESC;
+            WHERE loc.id IN (1, 2)
+            ORDER BY loc.id ASC;
             """,
-            (estacao_id, estacao_id),
+            (ID_LOCALIZACAO_PADRAO, estacao_id, estacao_id),
         ).fetchall()
 
 
 def obter_localizacao_ativa(estacao_id: str) -> dict | None:
     with obter_conexao() as conexao:
         garantir_tabelas_na_conexao(conexao)
-        return conexao.execute(
+        linha = conexao.execute(
             """
             SELECT
                 loc.id,
@@ -92,9 +113,23 @@ def obter_localizacao_ativa(estacao_id: str) -> dict | None:
             """,
             (estacao_id,),
         ).fetchone()
+        if linha:
+            return linha
+
+        return conexao.execute(
+            """
+            SELECT id, nome, latitude, longitude, criado_em
+            FROM localizacoes
+            WHERE id = %s;
+            """,
+            (ID_LOCALIZACAO_PADRAO,),
+        ).fetchone()
 
 
 def definir_localizacao_ativa(estacao_id: str, localizacao_id: int) -> dict | None:
+    if localizacao_id not in IDS_LOCALIZACOES_FIXAS:
+        return None
+
     with obter_conexao() as conexao:
         garantir_tabelas_na_conexao(conexao)
         existe = conexao.execute(
@@ -116,22 +151,3 @@ def definir_localizacao_ativa(estacao_id: str, localizacao_id: int) -> dict | No
             (estacao_id, localizacao_id),
         )
         return {**existe, "estacao_id": estacao_id, "ativa": True}
-
-
-def limpar_localizacao_ativa(estacao_id: str) -> None:
-    with obter_conexao() as conexao:
-        garantir_tabelas_na_conexao(conexao)
-        conexao.execute(
-            "DELETE FROM estacao_localizacao_ativa WHERE estacao_id = %s;",
-            (estacao_id,),
-        )
-
-
-def excluir_localizacao(localizacao_id: int) -> bool:
-    with obter_conexao() as conexao:
-        garantir_tabelas_na_conexao(conexao)
-        removido = conexao.execute(
-            "DELETE FROM localizacoes WHERE id = %s RETURNING id;",
-            (localizacao_id,),
-        ).fetchone()
-        return removido is not None

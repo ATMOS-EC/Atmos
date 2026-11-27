@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="ATMOS">
     <link rel="icon" href="img/logo.png">
-    <link rel="stylesheet" href="style.css?v=6">
+    <link rel="stylesheet" href="style.css?v=7">
 
     <!-- Leaflet -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -65,10 +65,13 @@
                         <img src="img/localizacao.svg" alt="" class="icone_localizacao" aria-hidden="true">
 
                         <div class="localizacao_conteudo">
-                            <p>Localização definida no site</p>
-                            <strong id="localizacaoEstacao" aria-live="polite">Nenhuma localização definida</strong>
-                            <small id="coordenadasEstacao" aria-live="polite">Defina uma localização para atrelar as leituras</small>
-                            <a href="#secaoLocalizacoes" class="atalho_localizacao">Gerenciar localização</a>
+                            <label for="seletorTopoLocalizacao" class="rotulo_topo_local">Localização definida no site</label>
+                            <strong id="localizacaoEstacao" class="sr-only" aria-live="polite">Casa do Davi - Campo Limpo</strong>
+                            <select id="seletorTopoLocalizacao" class="campo_input seletor_topo_local" aria-label="Selecionar localização da estação">
+                                <option value="1">Casa do Davi - Campo Limpo</option>
+                                <option value="2">Casa do José - Interlagos</option>
+                            </select>
+                            <small id="coordenadasEstacao" aria-live="polite">-23.64000, -46.77044</small>
                         </div>
                     </div>
                 </section>
@@ -284,127 +287,18 @@
                     </div>
                 </section>
 
-                <!-- cadastro e definição da localização ativa no site -->
+                <!-- seleção da localização predefinida da estação -->
                 <section class="gestao_localizacoes" id="secaoLocalizacoes" aria-labelledby="tituloGestaoLocalizacoes">
                     <div class="titulo_secao">
                         <div>
-                            <h2 id="tituloGestaoLocalizacoes">LOCALIZAÇÃO DAS LEITURAS</h2>
+                            <h2 id="tituloGestaoLocalizacoes">LOCALIZAÇÃO DA ESTAÇÃO</h2>
                         </div>
 
-                        <p>Cadastre localizações (nome, latitude e longitude) e defina no site qual receberá as novas leituras.</p>
+                        <p>Selecione onde a estação está operando para atrelar automaticamente as novas leituras.</p>
                     </div>
 
-                    <div class="localizacoes_grid">
-                        <!-- painel 1: cadastrar localização -->
-                        <div class="localizacao_painel">
-                            <div class="localizacao_painel_topo">
-                                <h3>1. Cadastrar localização</h3>
-                                <p>Informe nome, latitude e longitude para registrar um local de operação da estação.</p>
-                            </div>
-
-                            <form id="formCadastroLocalizacao" class="form_localizacao" novalidate>
-                                <div class="campo_grupo">
-                                    <label for="inputNomeLocalizacao">Nome da localização</label>
-                                    <input
-                                        type="text"
-                                        id="inputNomeLocalizacao"
-                                        class="campo_input"
-                                        placeholder="Ex: Campus UNIP, SOBEI Interlagos, Residência"
-                                        maxlength="120"
-                                        required
-                                    >
-                                </div>
-
-                                <div class="campos_duplos">
-                                    <div class="campo_grupo">
-                                        <label for="inputLatitude">Latitude</label>
-                                        <input
-                                            type="number"
-                                            id="inputLatitude"
-                                            class="campo_input"
-                                            placeholder="-23.55052"
-                                            step="any"
-                                            min="-90"
-                                            max="90"
-                                            required
-                                        >
-                                    </div>
-
-                                    <div class="campo_grupo">
-                                        <label for="inputLongitude">Longitude</label>
-                                        <input
-                                            type="number"
-                                            id="inputLongitude"
-                                            class="campo_input"
-                                            placeholder="-46.63331"
-                                            step="any"
-                                            min="-180"
-                                            max="180"
-                                            required
-                                        >
-                                    </div>
-                                </div>
-
-                                <div class="acoes_auxiliares_local">
-                                    <button type="button" id="btnUsarGPS" class="botao_secundario_atmos">
-                                        Usar localização atual (GPS)
-                                    </button>
-                                    <button type="button" id="btnSelecionarMapa" class="botao_secundario_atmos">
-                                        Capturar clique no mapa
-                                    </button>
-                                </div>
-
-                                <label class="checkbox_linha_local" for="checkDefinirAtiva">
-                                    <input type="checkbox" id="checkDefinirAtiva" checked>
-                                    <span>Definir esta localização no site imediatamente ao cadastrar</span>
-                                </label>
-
-                                <button type="submit" class="botao_primario_atmos">
-                                    Cadastrar localização
-                                </button>
-
-                                <p id="feedbackLocalizacao" class="feedback_form" aria-live="polite"></p>
-                            </form>
-                        </div>
-
-                        <!-- painel 2: definir localização ativa no site -->
-                        <div class="localizacao_painel">
-                            <div class="localizacao_painel_topo">
-                                <h3>2. Localização definida no site</h3>
-                                <p>As leituras enviadas pela estação são automaticamente atreladas à localização ativa abaixo.</p>
-                            </div>
-
-                            <div class="box_localizacao_ativa" id="cardLocalizacaoAtiva" aria-live="polite">
-                                <span class="ponto_ativa off" id="pontoLocalAtiva" aria-hidden="true"></span>
-                                <div class="box_localizacao_ativa_info">
-                                    <strong id="nomeLocalAtiva">Nenhuma localização definida no site</strong>
-                                    <small id="coordLocalAtiva">Cadastre ou selecione uma localização abaixo para atrelar as próximas leituras.</small>
-                                </div>
-                            </div>
-
-                            <form id="formDefinirLocalizacaoAtiva" class="form_localizacao" novalidate>
-                                <div class="campo_grupo">
-                                    <label for="selectLocalizacaoAtiva">Alterar localização definida no site</label>
-                                    <select id="selectLocalizacaoAtiva" class="campo_input" required>
-                                        <option value="">Cadastre uma localização primeiro...</option>
-                                    </select>
-                                </div>
-
-                                <button type="submit" class="botao_primario_atmos">
-                                    Definir localização no site
-                                </button>
-
-                                <p id="feedbackLocalAtiva" class="feedback_form" aria-live="polite"></p>
-                            </form>
-
-                            <div class="lista_bloco_local">
-                                <h4>Localizações cadastradas</h4>
-                                <div id="listaLocalizacoes" class="lista_registros_local" aria-live="polite">
-                                    <p class="lista_vazia_local">Nenhuma localização cadastrada ainda.</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                    <div id="listaLocalizacoes" class="localizacoes_grid" aria-live="polite"></div>
+                    <p id="feedbackLocalAtiva" class="feedback_form feedback_selecao_local" aria-live="polite"></p>
                 </section>
 
                 <!-- detalhes da estação -->
@@ -670,7 +564,7 @@
     <!-- Leaflet.js - mapa -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
-    <script src="config.js?v=6"></script>
-    <script src="script.js?v=6"></script>
+    <script src="config.js?v=7"></script>
+    <script src="script.js?v=7"></script>
 </body>
 </html>

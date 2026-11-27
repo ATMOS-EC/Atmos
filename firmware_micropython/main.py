@@ -10,17 +10,19 @@ import network
 import time
 import ujson
 import machine
-from machine import Pin, ADC, I2C
+from machine import Pin, ADC, I2C, SoftI2C
 import dht
 
 # ==============================================================================
 # 1. PARÂMETROS DE CONECTIVIDADE & API
 # ==============================================================================
-# Lista de redes conhecidas (o ESP32 tenta conectar na que estiver disponível)
-REDES_WIFI = [
-    ("SOBEI MONTANARO-2.4G", "56664543Sobei"), # Rede SOBEI
-    ("Sweet Child O' Modem", "P@ty4104"),       # Rede Casa
-]
+# Lista de redes conhecidas (lê de wifi_local.py ignorado no Git, com fallback seguro)
+try:
+    from wifi_local import REDES_WIFI
+except ImportError:
+    REDES_WIFI = [
+        ("SUA_REDE_WIFI", "SUA_SENHA_WIFI"),
+    ]
 
 ESTACAO_ID    = "ATMOS-01"
 API_URL       = "https://atmos-jio7.onrender.com/api/dados"
@@ -57,24 +59,142 @@ adc_ldr = ADC(Pin(PIN_LDR_ADC))
 adc_ldr.atten(ADC.ATTN_11DB)
 print("[HARDWARE] Sensor LDR (Luz) configurado no GPIO 32 (D32 / ADC1)")
 
-# Barômetro BMP280 (Tenta D21/D22 e também invertido)
-i2c = None
-bmp_addr = None
-for sda_t, scl_t in [(21, 22), (22, 21)]:
-    try:
-        bus = I2C(0, scl=Pin(scl_t), sda=Pin(sda_t), freq=100000)
-        encontrados = bus.scan()
-        if 0x76 in encontrados or 0x77 in encontrados:
-            i2c = bus
-            bmp_addr = 0x76 if 0x76 in encontrados else 0x77
-            i2c.writeto_mem(bmp_addr, 0xF4, b'\x27')
-            print(f"[HARDWARE] BMP280 detectado no I2C (SDA:{sda_t}, SCL:{scl_t}) no endereço {hex(bmp_addr)}")
-            break
-    except Exception:
-        pass
+# ==============================================================================
+# CLASSE DRIVER BMP180 (I2C 0x77 com calibração de fábrica)
+# ==============================================================================
+class BMP180:
+    def __init__(self, scl_pin, sda_pin, addr=0x77, freq=20000):
+        import ustruct
+        self.scl_pin = scl_pin
+        self.sda_pin = sda_pin
+        self.addr = addr
+        self.freq = freq
+        self.ustruct = ustruct
+        self.i2c = self._novo_i2c()
+        time.sleep_ms(20)
+        self.i2c.scan()
+        time.sleep_ms(5)
+        self._carregar_calibracao()
 
-if not bmp_addr:
-    print("[HARDWARE] AVISO: BMP280 não detectado no I2C (D21/D22).")
+    def _novo_i2c(self):
+        return SoftI2C(
+            scl=Pin(self.scl_pin, Pin.OPEN_DRAIN, Pin.PULL_UP),
+            sda=Pin(self.sda_pin, Pin.OPEN_DRAIN, Pin.PULL_UP),
+            freq=self.freq,
+        )
+
+    def _read_s16(self, reg):
+        d = self.i2c.readfrom_mem(self.addr, reg, 2)
+        return self.ustruct.unpack('>h', d)[0]
+
+    def _read_u16(self, reg):
+        d = self.i2c.readfrom_mem(self.addr, reg, 2)
+        return self.ustruct.unpack('>H', d)[0]
+
+    def _carregar_calibracao(self):
+        cal = self.i2c.readfrom_mem(self.addr, 0xAA, 22)
+        (
+            self.ac1, self.ac2, self.ac3,
+            self.ac4, self.ac5, self.ac6,
+            self.b1, self.b2, self.mb, self.mc, self.md
+        ) = self.ustruct.unpack('>hhhHHHhhhhh', cal)
+        chip_id = self.i2c.readfrom_mem(self.addr, 0xD0, 1)[0]
+        print(f"[BMP180] Calibração OK (AC1={self.ac1}, AC2={self.ac2}). Chip ID: {hex(chip_id)}")
+
+    def _read_raw_temp(self):
+        self.i2c.writeto_mem(self.addr, 0xF4, b'\x2E')
+        # Mantém SCL em LOW durante a conversão ADC (evita brown-out caso GND da protoboard oscile)
+        Pin(self.scl_pin, Pin.OUT, value=0)
+        time.sleep_ms(10)
+        self.i2c = self._novo_i2c()
+        time.sleep_us(300)
+        d = self.i2c.readfrom_mem(self.addr, 0xF6, 2)
+        return self.ustruct.unpack('>H', d)[0]
+
+    def _read_raw_pressao(self, oss=0):
+        self.i2c.writeto_mem(self.addr, 0xF4, bytearray([0x34 + (oss << 6)]))
+        Pin(self.scl_pin, Pin.OUT, value=0)
+        time.sleep_ms(10 + (3 << oss))
+        self.i2c = self._novo_i2c()
+        time.sleep_us(300)
+        d = self.i2c.readfrom_mem(self.addr, 0xF6, 3)
+        return ((d[0] << 16) + (d[1] << 8) + d[2]) >> (8 - oss)
+
+    def ler_pressao_hpa(self):
+        for _ in range(3):
+            try:
+                self.i2c = self._novo_i2c()
+                self.i2c.scan()
+                ut = self._read_raw_temp()
+                if ut in (0, 0x8000):
+                    continue
+                x1 = ((ut - self.ac6) * self.ac5) >> 15
+                denom = x1 + self.md
+                x2 = (self.mc << 11) // denom if denom != 0 else 0
+                b5 = x1 + x2
+
+                oss = 0
+                up = self._read_raw_pressao(oss)
+                if up in (0, 0x8000):
+                    continue
+                b6 = b5 - 4000
+                x1 = (self.b2 * ((b6 * b6) >> 12)) >> 11
+                x2 = (self.ac2 * b6) >> 11
+                x3 = x1 + x2
+                b3 = (((self.ac1 * 4 + x3) << oss) + 2) >> 2
+                x1 = (self.ac3 * b6) >> 13
+                x2 = (self.b1 * ((b6 * b6) >> 12)) >> 16
+                x3 = ((x1 + x2) + 2) >> 2
+                b4 = (self.ac4 * (x3 + 32768)) >> 15
+                b7 = (up - b3) * (50000 >> oss)
+                if b4 == 0:
+                    return None
+                p = (b7 * 2) // b4 if b7 < 0x80000000 else (b7 // b4) * 2
+                x1 = (p >> 8) * (p >> 8)
+                x1 = (x1 * 3038) >> 16
+                x2 = (-7357 * p) >> 16
+                p = p + ((x1 + x2 + 3791) >> 4)
+                hpa = round(p / 100.0, 2)
+                if 700 <= hpa <= 1200:
+                    return hpa
+            except Exception as err_p:
+                time.sleep_ms(20)
+        return None
+
+i2c = None
+bmp180_sensor = None
+bmp280_addr = None
+
+try:
+    i2c = SoftI2C(
+        scl=Pin(PIN_I2C_SCL, Pin.OPEN_DRAIN, Pin.PULL_UP),
+        sda=Pin(PIN_I2C_SDA, Pin.OPEN_DRAIN, Pin.PULL_UP),
+        freq=20000,
+    )
+    time.sleep_ms(20)
+    encontrados = i2c.scan()
+    print(f"[HARDWARE] Barramento I2C escaneado (SoftI2C 20kHz): {[hex(d) for d in encontrados]}")
+
+    if 0x77 in encontrados:
+        try:
+            bmp180_sensor = BMP180(PIN_I2C_SCL, PIN_I2C_SDA, addr=0x77, freq=20000)
+            i2c = bmp180_sensor.i2c
+            print("[HARDWARE] Sensor BMP180 detectado e calibrado com sucesso no endereço 0x77!")
+        except Exception as e_bmp180:
+            print("[HARDWARE] Endereço 0x77 encontrado, mas falhou ao inicializar como BMP180:", e_bmp180)
+
+    if not bmp180_sensor and (0x76 in encontrados or 0x77 in encontrados):
+        try:
+            bmp280_addr = 0x76 if 0x76 in encontrados else 0x77
+            i2c.writeto_mem(bmp280_addr, 0xF4, b'\x27')
+            print(f"[HARDWARE] Sensor BMP280 detectado no endereço {hex(bmp280_addr)}")
+        except Exception:
+            pass
+except Exception as e_i2c:
+    print("[HARDWARE] Erro no barramento I2C:", e_i2c)
+
+if not bmp180_sensor and not bmp280_addr:
+    print("[HARDWARE] AVISO: Nenhum barômetro (BMP180/BMP280) detectado no I2C (SDA:21, SCL:22).")
 
 # ==============================================================================
 # 4. FUNÇÃO INTELIGENTE DE LEITURA DO DHT (DHT22 vs DHT11)
@@ -209,11 +329,13 @@ def obter_leituras_completas():
     # 1. Leitura do DHT
     temp, umid, modo_dht = ler_dht()
 
-    # 2. Leitura do Barômetro BMP280
+    # 2. Leitura do Barômetro (BMP180 ou BMP280)
     pressao = None
-    if i2c and bmp_addr:
+    if bmp180_sensor:
+        pressao = bmp180_sensor.ler_pressao_hpa()
+    elif i2c and bmp280_addr:
         try:
-            dados = i2c.readfrom_mem(bmp_addr, 0xF7, 3)
+            dados = i2c.readfrom_mem(bmp280_addr, 0xF7, 3)
             raw = (dados[0] << 12) | (dados[1] << 4) | (dados[2] >> 4)
             p = raw / 256.0
             if 800 <= p <= 1200:
@@ -233,7 +355,8 @@ def obter_leituras_completas():
         "umidade": umid if umid is not None else 50.00,
         "pressao": pressao if pressao is not None else 1013.25,
         "qualidade_ar": float(raw_gas),
-        "luminosidade": int(raw_ldr)
+        "luminosidade": int(raw_ldr),
+        "chuva": 0
     }
 
     return payload, temp, umid, modo_dht, (pressao is not None)
@@ -263,7 +386,7 @@ def executar():
                 print(f"🌡️  Temperatura : {payload['temperatura']} °C (Aguardando resposta do DHT no GPIO 4...)")
                 print(f"💧 Umidade     : {payload['umidade']} % (Aguardando resposta do DHT no GPIO 4...)")
 
-            print(f"⏱️  Pressão     : {payload['pressao']} hPa {'(BMP280 Real)' if bmp_ok else '(BMP280 Desconectado)'}")
+            print(f"⏱️  Pressão     : {payload['pressao']} hPa {'(BMP180/BMP280 Real)' if bmp_ok else '(BMP Desconectado)'}")
             print(f"💨 Gás / Ar    : {payload['qualidade_ar']} (ADC Bruto GPIO 35 - MQ)")
             print(f"☀️ Luminosidade: {payload['luminosidade']} (ADC Bruto GPIO 32 - LDR)")
 

@@ -17,8 +17,8 @@
 // ==========================================
 // 1. CONFIGURAÇÕES DE REDE & API
 // ==========================================
-const char* WIFI_SSID     = "Sweet Child O' Modem";
-const char* WIFI_PASSWORD = "P@ty4104";
+const char* WIFI_SSID     = "SUA_REDE_WIFI";
+const char* WIFI_PASSWORD = "SUA_SENHA_WIFI";
 
 // Identificador desta estação física (cadastrada na tabela 'estacoes')
 const char* ESTACAO_ID    = "ATMOS-01";

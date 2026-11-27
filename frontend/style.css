@@ -1255,25 +1255,85 @@ body:not(.tema-escuro) .sensores {
 /* gestão de localizações e vínculo por data */
 .localizacao_conteudo {
     min-width: 0;
+    flex: 1;
 }
 
-.atalho_localizacao {
-    display: inline-block;
-    margin-top: 6px;
+.rotulo_topo_local {
+    display: block;
     font-size: 10px;
+    color: var(--cor-texto-secundario);
+    margin-bottom: 4px;
+}
+
+.seletor_topo_local {
+    padding: 6px 9px;
+    font-size: 12px;
     font-weight: bold;
-    color: #2563eb;
-    text-decoration: none;
-    transition: opacity 0.2s, color 0.2s;
+    min-width: 225px;
+    cursor: pointer;
 }
 
-body.tema-escuro .atalho_localizacao {
-    color: #60a5fa;
+.localizacao_painel.card_selecao_local {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 14px;
+    cursor: pointer;
+    transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
 
-.atalho_localizacao:hover {
-    text-decoration: underline;
-    opacity: 0.85;
+.localizacao_painel.card_selecao_local:hover {
+    transform: translateY(-2px);
+    border-color: #2563eb;
+}
+
+.localizacao_painel.card_selecao_local.selecionada {
+    border: 1.5px solid #10b981;
+    box-shadow: 0 8px 28px rgba(16, 185, 129, 0.14);
+}
+
+.card_selecao_cabecalho {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.card_selecao_titulo {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+}
+
+.card_selecao_titulo h3 {
+    font-size: 15px;
+    color: var(--cor-texto);
+}
+
+.card_selecao_coords {
+    font-size: 11px;
+    color: var(--cor-texto-secundario);
+    line-height: 1.5;
+}
+
+.card_selecao_rodape {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--borda-vidro);
+}
+
+.card_selecao_contagem {
+    font-size: 11px;
+    font-weight: bold;
+    color: var(--cor-texto-secundario);
+}
+
+.feedback_selecao_local {
+    margin-top: 10px;
 }
 
 .subtitulo_secao_esquerda {

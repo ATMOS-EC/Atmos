@@ -187,16 +187,24 @@ CREATE TABLE IF NOT EXISTS alertas_climaticos (
         ON DELETE SET NULL
 );
 
--- 4. Cadastro de localizações geográficas pelo site
+-- 4. Localizações predefinidas do projeto (somente seleção, sem cadastro livre)
 CREATE TABLE IF NOT EXISTS localizacoes (
-    id SERIAL PRIMARY KEY,
+    id INTEGER PRIMARY KEY,
     nome VARCHAR(120) NOT NULL,
     latitude DOUBLE PRECISION NOT NULL,
     longitude DOUBLE PRECISION NOT NULL,
     criado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- 5. Localização ativa definida no site para atrelar novas leituras da estação
+INSERT INTO localizacoes (id, nome, latitude, longitude) VALUES
+    (1, 'Casa do Davi - Campo Limpo', -23.640000, -46.770444),
+    (2, 'Casa do José - Interlagos', -23.662900, -46.684200)
+ON CONFLICT (id) DO UPDATE SET
+    nome = EXCLUDED.nome,
+    latitude = EXCLUDED.latitude,
+    longitude = EXCLUDED.longitude;
+
+-- 5. Localização ativa selecionada no site para atrelar novas leituras da estação
 CREATE TABLE IF NOT EXISTS estacao_localizacao_ativa (
     estacao_id VARCHAR(20) PRIMARY KEY,
     localizacao_id INTEGER REFERENCES localizacoes(id) ON DELETE SET NULL,

@@ -1,26 +1,28 @@
-from pydantic import BaseModel, Field, field_validator
+from typing import Literal
 
+from pydantic import BaseModel, Field
 
-class LocalizacaoCriar(BaseModel):
-    """Cadastro de uma localização geográfica no site."""
+LOCALIZACOES_FIXAS = (
+    {
+        "id": 1,
+        "nome": "Casa do Davi - Campo Limpo",
+        "latitude": -23.640000,
+        "longitude": -46.770444,
+    },
+    {
+        "id": 2,
+        "nome": "Casa do José - Interlagos",
+        "latitude": -23.662900,
+        "longitude": -46.684200,
+    },
+)
 
-    nome: str = Field(..., min_length=1, max_length=120)
-    latitude: float = Field(..., ge=-90.0, le=90.0)
-    longitude: float = Field(..., ge=-180.0, le=180.0)
-    definir_ativa: bool = True
-    estacao_id: str | None = Field(default=None, max_length=20)
-
-    @field_validator("nome")
-    @classmethod
-    def validar_nome(cls, valor: str) -> str:
-        limpo = valor.strip()
-        if not limpo:
-            raise ValueError("O nome da localização não pode ser vazio.")
-        return limpo
+IDS_LOCALIZACOES_FIXAS = {item["id"] for item in LOCALIZACOES_FIXAS}
+ID_LOCALIZACAO_PADRAO = 1
 
 
 class LocalizacaoAtivaDefinir(BaseModel):
-    """Define qual localização cadastrada está ativa no site para atrelar novas leituras."""
+    """Seleciona qual das localizações predefinidas está ativa no site."""
 
-    localizacao_id: int = Field(..., ge=1)
+    localizacao_id: Literal[1, 2]
     estacao_id: str | None = Field(default=None, max_length=20)
