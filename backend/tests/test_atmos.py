@@ -37,7 +37,16 @@ class FakePostgresStore:
     def execute(self, sql: str, params=()):
         q = " ".join(sql.split())
 
-        if "CREATE TABLE IF NOT EXISTS localizacoes" in q:
+        if any(
+            trecho in q
+            for trecho in (
+                "CREATE TABLE IF NOT EXISTS localizacoes",
+                "CREATE TABLE IF NOT EXISTS estacao_localizacao_ativa",
+                "ALTER TABLE leituras DROP COLUMN IF EXISTS chuva",
+                "ALTER TABLE leituras ADD COLUMN IF NOT EXISTS localizacao_id",
+                "CREATE INDEX IF NOT EXISTS idx_leituras_localizacao_id",
+            )
+        ):
             self.ddl_executado = True
             return _FakeCursor(None)
 

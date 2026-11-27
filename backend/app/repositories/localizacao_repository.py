@@ -8,27 +8,33 @@ from app.models.localizacao import (
 
 _esquema_verificado = False
 
-DDL_LOCALIZACOES = """
-CREATE TABLE IF NOT EXISTS localizacoes (
-    id INTEGER PRIMARY KEY,
-    nome VARCHAR(120) NOT NULL,
-    latitude DOUBLE PRECISION NOT NULL,
-    longitude DOUBLE PRECISION NOT NULL,
-    criado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS estacao_localizacao_ativa (
-    estacao_id VARCHAR(20) PRIMARY KEY,
-    localizacao_id INTEGER REFERENCES localizacoes(id) ON DELETE SET NULL,
-    atualizado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-
-ALTER TABLE leituras
-ADD COLUMN IF NOT EXISTS localizacao_id INTEGER REFERENCES localizacoes(id) ON DELETE SET NULL;
-
-CREATE INDEX IF NOT EXISTS idx_leituras_localizacao_id
-ON leituras (localizacao_id);
-"""
+DDL_COMANDOS_LOCALIZACOES = (
+    """
+    CREATE TABLE IF NOT EXISTS localizacoes (
+        id INTEGER PRIMARY KEY,
+        nome VARCHAR(120) NOT NULL,
+        latitude DOUBLE PRECISION NOT NULL,
+        longitude DOUBLE PRECISION NOT NULL,
+        criado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS estacao_localizacao_ativa (
+        estacao_id VARCHAR(20) PRIMARY KEY,
+        localizacao_id INTEGER REFERENCES localizacoes(id) ON DELETE SET NULL,
+        atualizado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );
+    """,
+    "ALTER TABLE leituras DROP COLUMN IF EXISTS chuva;",
+    """
+    ALTER TABLE leituras
+    ADD COLUMN IF NOT EXISTS localizacao_id INTEGER REFERENCES localizacoes(id) ON DELETE SET NULL;
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_leituras_localizacao_id
+    ON leituras (localizacao_id);
+    """,
+)
 
 
 def garantir_tabelas_na_conexao(conexao) -> None:
@@ -36,7 +42,8 @@ def garantir_tabelas_na_conexao(conexao) -> None:
     if _esquema_verificado:
         return
 
-    conexao.execute(DDL_LOCALIZACOES)
+    for comando_ddl in DDL_COMANDOS_LOCALIZACOES:
+        conexao.execute(comando_ddl)
 
     for loc in LOCALIZACOES_FIXAS:
         conexao.execute(
@@ -62,6 +69,9 @@ def garantir_tabelas_na_conexao(conexao) -> None:
         """,
         (ESTACAO_PADRAO, ID_LOCALIZACAO_PADRAO),
     )
+
+    if hasattr(conexao, "commit"):
+        conexao.commit()
 
     _esquema_verificado = True
 
