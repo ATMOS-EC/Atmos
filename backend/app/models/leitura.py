@@ -10,3 +10,4 @@ class DadosSensores(BaseModel):
     pressao: float
     qualidade_ar: float
     luminosidade: int
+    lux_convertido: bool = False

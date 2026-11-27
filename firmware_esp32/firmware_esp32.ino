@@ -2,6 +2,7 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <Wire.h>
+#include <math.h>
 #include <DHT.h>
 #include <Adafruit_Sensor.h>
 #include <Adafruit_BMP280.h>
@@ -144,8 +145,16 @@ void loop() {
     int rawGas = analogRead(PIN_GAS_MQ);
     float qualidadeAr = ((float)constrain(rawGas, 0, 4095) / 4095.0F) * 120.0F;
 
-    // 4. Leitura do Sensor de Luminosidade (LDR)
-    int luminosidade = analogRead(PIN_LDR);
+    // 4. Leitura do Sensor de Luminosidade (LDR) convertida de ADC (0..4095) para lux (modelo GL5528 + 10kΩ)
+    int rawLdr = constrain(analogRead(PIN_LDR), 0, 4095);
+    int luminosidade = 0;
+    if (rawLdr >= 4090) {
+      luminosidade = 10000;
+    } else if (rawLdr > 0) {
+      float razao = (float)rawLdr / (4095.0F - (float)rawLdr);
+      int calcLux = (int)roundf(500.0F * powf(razao, 1.3F));
+      luminosidade = calcLux > 10000 ? 10000 : calcLux;
+    }
 
     // Exibição serial de depuração
     Serial.println("\n--- [ATMOS] Leituras dos Sensores ---");
@@ -167,8 +176,9 @@ void loop() {
       doc["temperatura"]  = serialized(String(tempDHT, 2));
       doc["umidade"]      = serialized(String(umidDHT, 2));
       doc["pressao"]      = serialized(String(pressao, 2));
-      doc["qualidade_ar"] = serialized(String(qualidadeAr, 2));
-      doc["luminosidade"] = luminosidade;
+      doc["qualidade_ar"]   = serialized(String(qualidadeAr, 2));
+      doc["luminosidade"]   = luminosidade;
+      doc["lux_convertido"] = true;
 
       String payloadJson;
       serializeJson(doc, payloadJson);

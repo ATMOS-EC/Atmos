@@ -287,6 +287,36 @@ class AtmosVerificationTests(unittest.TestCase):
         self.assertLess(atual["qualidadeAr"], 100.0)
         self.assertAlmostEqual(atual["qualidadeAr"], 62.3, places=1)
 
+    def test_07_conversao_adc_ldr_para_lux_sem_dupla_conversao(self):
+        # 1. Payload legado (sem lux_convertido): backend converte ADC 1600 -> ~281 lux
+        leitura_controller.receber_dados(
+            DadosSensores(
+                estacao_id="ATMOS-01",
+                temperatura=23.0,
+                umidade=70.0,
+                pressao=924.0,
+                qualidade_ar=50.0,
+                luminosidade=1600,
+            )
+        )
+        atual_adc = leitura_controller.dados_atuais("ATMOS-01")
+        self.assertEqual(atual_adc["luminosidade"], 281)
+
+        # 2. Payload novo (lux_convertido=True): backend preserva 281 lux sem converter duas vezes
+        leitura_controller.receber_dados(
+            DadosSensores(
+                estacao_id="ATMOS-01",
+                temperatura=23.1,
+                umidade=70.0,
+                pressao=924.0,
+                qualidade_ar=50.0,
+                luminosidade=281,
+                lux_convertido=True,
+            )
+        )
+        atual_lux = leitura_controller.dados_atuais("ATMOS-01")
+        self.assertEqual(atual_lux["luminosidade"], 281)
+
 
 if __name__ == "__main__":
     unittest.main()

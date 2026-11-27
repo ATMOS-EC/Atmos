@@ -325,6 +325,17 @@ def enviar_dados(payload):
 # ==============================================================================
 # 7. LEITURA FÍSICA DOS SENSORES
 # ==============================================================================
+def converter_adc_para_lux(raw_adc):
+    """Converte ADC 12-bit (0..4095) do divisor LDR 10kΩ (GL5528) para iluminância em lux."""
+    adc = int(min(max(raw_adc, 0), 4095))
+    if adc <= 0:
+        return 0
+    if adc >= 4090:
+        return 10000
+    razao = adc / (4095.0 - adc)
+    return min(int(round(500.0 * (razao ** 1.3))), 10000)
+
+
 def obter_leituras_completas():
     # 1. Leitura do DHT
     temp, umid, modo_dht = ler_dht()
@@ -347,8 +358,9 @@ def obter_leituras_completas():
     raw_gas = adc_gas.read()
     iqa_ar = round((min(max(raw_gas, 0), 4095) / 4095.0) * 120.0, 2)
 
-    # 4. Leitura Analógica do LDR (Luz)
+    # 4. Leitura Analógica do LDR (Luz) convertida de ADC 12-bit (0..4095) para lux
     raw_ldr = adc_ldr.read()
+    lux_ldr = converter_adc_para_lux(raw_ldr)
 
     payload = {
         "estacao_id": ESTACAO_ID,
@@ -356,7 +368,8 @@ def obter_leituras_completas():
         "umidade": umid if umid is not None else 50.00,
         "pressao": pressao if pressao is not None else 1013.25,
         "qualidade_ar": iqa_ar,
-        "luminosidade": int(raw_ldr),
+        "luminosidade": lux_ldr,
+        "lux_convertido": True,
         "chuva": 0
     }
 
@@ -389,7 +402,7 @@ def executar():
 
             print(f"⏱️  Pressão     : {payload['pressao']} hPa {'(BMP180/BMP280 Real)' if bmp_ok else '(BMP Desconectado)'}")
             print(f"💨 Qualidade Ar: {payload['qualidade_ar']} IQA (GPIO 35 - MQ)")
-            print(f"☀️ Luminosidade: {payload['luminosidade']} (ADC Bruto GPIO 32 - LDR)")
+            print(f"☀️ Luminosidade: {payload['luminosidade']} lux (GPIO 32 - LDR)")
 
             if wlan.isconnected():
                 enviar_dados(payload)

@@ -12,6 +12,17 @@ def converter_adc_para_iqa(valor: float | int | None) -> float | None:
     return round(v, 2)
 
 
+def converter_adc_para_lux(raw_adc: int | float) -> int:
+    """Converte leitura ADC 12-bit (0..4095) do divisor LDR 10kΩ para iluminância em lux (modelo GL5528)."""
+    adc = int(min(max(raw_adc, 0), 4095))
+    if adc <= 0:
+        return 0
+    if adc >= 4090:
+        return 10000
+    razao = adc / (4095.0 - adc)
+    return min(int(round(500.0 * (razao ** 1.3))), 10000)
+
+
 def _formatar(linha: dict) -> dict:
     """Converte a linha do banco para o formato que o frontend usa."""
     data = linha.get("data_hora")
@@ -28,8 +39,16 @@ def _formatar(linha: dict) -> dict:
 
 
 def registrar_leitura(dados: DadosSensores) -> None:
+    lux_final = (
+        int(max(dados.luminosidade, 0))
+        if dados.lux_convertido
+        else converter_adc_para_lux(dados.luminosidade)
+    )
     dados_convertidos = dados.model_copy(
-        update={"qualidade_ar": converter_adc_para_iqa(dados.qualidade_ar)}
+        update={
+            "qualidade_ar": converter_adc_para_iqa(dados.qualidade_ar),
+            "luminosidade": lux_final,
+        }
     )
     leitura_repository.inserir(dados_convertidos)
 
