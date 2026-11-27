@@ -19,7 +19,6 @@ class SimulatedSensors:
             "pressao": round(1010.0 + phase * 0.1, 1),
             "qualidade_ar": 900 + phase * 10,
             "luminosidade": 1800 + phase * 20,
-            "chuva": phase in (17, 18, 19),
         }
 
 
@@ -40,7 +39,6 @@ class PhysicalSensors:
         for adc in (self.mq, self.ldr):
             adc.atten(ADC.ATTN_11DB)
             adc.width(ADC.WIDTH_12BIT)
-        self.rain = Pin(cfg.RAIN_PIN, Pin.IN)
         self.started = time.ticks_ms()
         self.last_dht = None
 
@@ -75,14 +73,12 @@ class PhysicalSensors:
                 return {"qualidade_ar": self._adc(self.mq)}
             if name == "ldr":
                 return {"luminosidade": self._adc(self.ldr)}
-            if name == "rain":
-                return {"chuva": self.rain.value() == self.cfg.RAIN_ACTIVE_LEVEL}
             raise ValueError("Sensor desconhecido")
         except OSError:
             raise SensorError("Falha de comunicacao com sensor: " + name)
 
     def read(self):
         reading = {}
-        for name in ("dht", "bmp", "mq", "ldr", "rain"):
+        for name in ("dht", "bmp", "mq", "ldr"):
             reading.update(self.read_one(name))
         return reading

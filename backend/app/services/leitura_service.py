@@ -7,8 +7,9 @@ def _formatar(linha: dict) -> dict:
     data = linha.get("data_hora")
     return {
         **linha,
-        "chuva": float(linha["chuva"]) if linha.get("chuva") is not None else None,
         "qualidadeAr": linha.get("qualidade_ar"),
+        "latitude": float(linha["latitude"]) if linha.get("latitude") is not None else None,
+        "longitude": float(linha["longitude"]) if linha.get("longitude") is not None else None,
         "data_hora": data.isoformat() if data else None,
         "data": data.isoformat() if data else None,
     }
@@ -23,7 +24,11 @@ def leitura_atual(estacao_id: str) -> dict | None:
     return _formatar(linha) if linha else None
 
 
-def historico(estacao_id: str, limite: int) -> list[dict]:
-    linhas = leitura_repository.buscar_historico(estacao_id, limite)
+def historico(
+    estacao_id: str,
+    limite: int,
+    localizacao_id: int | None = None,
+) -> list[dict]:
+    linhas = leitura_repository.buscar_historico(estacao_id, limite, localizacao_id)
     # Repositório retorna do mais recente ao mais antigo; gráficos querem ordem cronológica.
     return [_formatar(linha) for linha in reversed(linhas)]

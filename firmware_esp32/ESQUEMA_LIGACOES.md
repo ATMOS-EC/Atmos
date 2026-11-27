@@ -20,7 +20,7 @@ Documentação de engenharia para montagem segura da bancada de sensores do **AT
 
 Configure os jumpers da fonte **MB102**:
 - **Barramento A (Superior da Protoboard):** Jumper em **5V** (alimentação do filamento do sensor MQ-135/MQ-2).
-- **Barramento B (Inferior da Protoboard):** Jumper em **3.3V** (alimentação dos módulos DHT, BMP280, sensor de chuva e LDR).
+- **Barramento B (Inferior da Protoboard):** Jumper em **3.3V** (alimentação dos módulos DHT, BMP280 e LDR).
 
 ---
 
@@ -36,10 +36,6 @@ Configure os jumpers da fonte **MB102**:
 | | GND | **GND** | Linha Azul (-) | Terra comum |
 | | SDA | **GPIO 21** | — | Linha de Dados I2C |
 | | SCL | **GPIO 22** | — | Linha de Clock I2C |
-| **Sensor de Chuva** | VCC | — | **3.3V** (Linha Vermelha) | Alimentar em 3.3V para o sinal D0 sair em 3.3V |
-| | GND | **GND** | Linha Azul (-) | Terra comum |
-| | D0 (Digital) | **GPIO 16** | — | LOW = Molhado / HIGH = Seco |
-| | A0 (Analógico) | **GPIO 34** (ADC1) | — | Opcional: leitura contínua de umidade na placa |
 | **Sensor de Gás (MQ)**| VCC | — | **5V** (Barramento MB102) | Exige 5V no aquecedor interno |
 | | GND | **GND** | Linha Azul (-) | Terra comum |
 | | A0 (Analógico) | **GPIO 35** (ADC1) | — | Atenção com divisor de tensão (1kΩ / 2kΩ) se passar de 3.3V |

@@ -10,4 +10,3 @@ class DadosSensores(BaseModel):
     pressao: float
     qualidade_ar: float
     luminosidade: int
-    chuva: bool

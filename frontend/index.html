@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="ATMOS">
     <link rel="icon" href="img/logo.png">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=6">
 
     <!-- Leaflet -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -55,24 +55,20 @@
         <div class="dashboard">
             <div class="conteudo_principal">
 
-                <!-- destaque da temperatura e chuva -->
-                <section class="destaque" aria-label="Temperatura e condição da chuva">
+                <!-- destaque da temperatura -->
+                <section class="destaque" aria-label="Temperatura atual e localização da estação">
                     <div class="destaque_texto">
                         <h2 id="temperaturaDestaque" aria-live="polite">-- °C</h2>
-
-                        <div class="status_chuva">
-                            <img src="img/chuva.svg" alt="" id="iconeStatusChuva" aria-hidden="true">
-                            <span id="statusChuvaTexto" aria-live="polite">Aguardando dados...</span>
-                        </div>
                     </div>
 
                     <div class="localizacao">
                         <img src="img/localizacao.svg" alt="" class="icone_localizacao" aria-hidden="true">
 
-                        <div>
-                            <p>Localização da estação</p>
-                            <strong id="localizacaoEstacao" aria-live="polite">Aguardando dados...</strong>
-                            <small id="coordenadasEstacao" aria-live="polite">--, --</small>
+                        <div class="localizacao_conteudo">
+                            <p>Localização definida no site</p>
+                            <strong id="localizacaoEstacao" aria-live="polite">Nenhuma localização definida</strong>
+                            <small id="coordenadasEstacao" aria-live="polite">Defina uma localização para atrelar as leituras</small>
+                            <a href="#secaoLocalizacoes" class="atalho_localizacao">Gerenciar localização</a>
                         </div>
                     </div>
                 </section>
@@ -245,25 +241,6 @@
                                 <p class="grafico_fallback">Gráfico de pressão indisponível.</p>
                             </div>
                         </div>
-
-                        <!-- chuva -->
-                        <div class="grafico_card">
-                            <div class="grafico_topo">
-                                <div>
-                                    <h3>Chuva</h3>
-                                    <p>Histórico das medições</p>
-                                </div>
-
-                                <strong id="graficoChuvaAtual" aria-live="polite">
-                                    Aguardando dados...
-                                </strong>
-                            </div>
-
-                            <div class="grafico">
-                                <canvas id="graficoChuva" role="img" aria-label="Gráfico histórico indicando os períodos em que estava chovendo ou não"></canvas>
-                                <p class="grafico_fallback">Gráfico de chuva indisponível.</p>
-                            </div>
-                        </div>
                     </div>
                 </section>
 
@@ -272,9 +249,15 @@
                     <div class="titulo_secao">
                         <div>
                             <h2 id="tituloUltimasLeituras">HISTÓRICO RECENTE</h2>
+                            <p class="subtitulo_secao_esquerda">Cada leitura exibe a localização que estava definida no site no momento em que foi registrada.</p>
                         </div>
 
-                        <p>Dados registrados recentemente pela estação.</p>
+                        <div class="filtro_historico_area">
+                            <label for="filtroLocalizacaoHistorico">Filtrar por local:</label>
+                            <select id="filtroLocalizacaoHistorico" class="campo_input campo_select_compacto">
+                                <option value="todas">Todas as localizações</option>
+                            </select>
+                        </div>
                     </div>
 
                     <div class="leituras_tabela">
@@ -284,11 +267,11 @@
                             <thead>
                                 <tr>
                                     <th scope="col">Horário</th>
+                                    <th scope="col">Localização</th>
                                     <th scope="col">Temperatura</th>
                                     <th scope="col">Umidade</th>
                                     <th scope="col">Pressão</th>
                                     <th scope="col">Qualidade do ar</th>
-                                    <th scope="col">Chuva</th>
                                 </tr>
                             </thead>
 
@@ -298,6 +281,129 @@
                                 </tr>
                             </tbody>
                         </table>
+                    </div>
+                </section>
+
+                <!-- cadastro e definição da localização ativa no site -->
+                <section class="gestao_localizacoes" id="secaoLocalizacoes" aria-labelledby="tituloGestaoLocalizacoes">
+                    <div class="titulo_secao">
+                        <div>
+                            <h2 id="tituloGestaoLocalizacoes">LOCALIZAÇÃO DAS LEITURAS</h2>
+                        </div>
+
+                        <p>Cadastre localizações (nome, latitude e longitude) e defina no site qual receberá as novas leituras.</p>
+                    </div>
+
+                    <div class="localizacoes_grid">
+                        <!-- painel 1: cadastrar localização -->
+                        <div class="localizacao_painel">
+                            <div class="localizacao_painel_topo">
+                                <h3>1. Cadastrar localização</h3>
+                                <p>Informe nome, latitude e longitude para registrar um local de operação da estação.</p>
+                            </div>
+
+                            <form id="formCadastroLocalizacao" class="form_localizacao" novalidate>
+                                <div class="campo_grupo">
+                                    <label for="inputNomeLocalizacao">Nome da localização</label>
+                                    <input
+                                        type="text"
+                                        id="inputNomeLocalizacao"
+                                        class="campo_input"
+                                        placeholder="Ex: Campus UNIP, SOBEI Interlagos, Residência"
+                                        maxlength="120"
+                                        required
+                                    >
+                                </div>
+
+                                <div class="campos_duplos">
+                                    <div class="campo_grupo">
+                                        <label for="inputLatitude">Latitude</label>
+                                        <input
+                                            type="number"
+                                            id="inputLatitude"
+                                            class="campo_input"
+                                            placeholder="-23.55052"
+                                            step="any"
+                                            min="-90"
+                                            max="90"
+                                            required
+                                        >
+                                    </div>
+
+                                    <div class="campo_grupo">
+                                        <label for="inputLongitude">Longitude</label>
+                                        <input
+                                            type="number"
+                                            id="inputLongitude"
+                                            class="campo_input"
+                                            placeholder="-46.63331"
+                                            step="any"
+                                            min="-180"
+                                            max="180"
+                                            required
+                                        >
+                                    </div>
+                                </div>
+
+                                <div class="acoes_auxiliares_local">
+                                    <button type="button" id="btnUsarGPS" class="botao_secundario_atmos">
+                                        Usar localização atual (GPS)
+                                    </button>
+                                    <button type="button" id="btnSelecionarMapa" class="botao_secundario_atmos">
+                                        Capturar clique no mapa
+                                    </button>
+                                </div>
+
+                                <label class="checkbox_linha_local" for="checkDefinirAtiva">
+                                    <input type="checkbox" id="checkDefinirAtiva" checked>
+                                    <span>Definir esta localização no site imediatamente ao cadastrar</span>
+                                </label>
+
+                                <button type="submit" class="botao_primario_atmos">
+                                    Cadastrar localização
+                                </button>
+
+                                <p id="feedbackLocalizacao" class="feedback_form" aria-live="polite"></p>
+                            </form>
+                        </div>
+
+                        <!-- painel 2: definir localização ativa no site -->
+                        <div class="localizacao_painel">
+                            <div class="localizacao_painel_topo">
+                                <h3>2. Localização definida no site</h3>
+                                <p>As leituras enviadas pela estação são automaticamente atreladas à localização ativa abaixo.</p>
+                            </div>
+
+                            <div class="box_localizacao_ativa" id="cardLocalizacaoAtiva" aria-live="polite">
+                                <span class="ponto_ativa off" id="pontoLocalAtiva" aria-hidden="true"></span>
+                                <div class="box_localizacao_ativa_info">
+                                    <strong id="nomeLocalAtiva">Nenhuma localização definida no site</strong>
+                                    <small id="coordLocalAtiva">Cadastre ou selecione uma localização abaixo para atrelar as próximas leituras.</small>
+                                </div>
+                            </div>
+
+                            <form id="formDefinirLocalizacaoAtiva" class="form_localizacao" novalidate>
+                                <div class="campo_grupo">
+                                    <label for="selectLocalizacaoAtiva">Alterar localização definida no site</label>
+                                    <select id="selectLocalizacaoAtiva" class="campo_input" required>
+                                        <option value="">Cadastre uma localização primeiro...</option>
+                                    </select>
+                                </div>
+
+                                <button type="submit" class="botao_primario_atmos">
+                                    Definir localização no site
+                                </button>
+
+                                <p id="feedbackLocalAtiva" class="feedback_form" aria-live="polite"></p>
+                            </form>
+
+                            <div class="lista_bloco_local">
+                                <h4>Localizações cadastradas</h4>
+                                <div id="listaLocalizacoes" class="lista_registros_local" aria-live="polite">
+                                    <p class="lista_vazia_local">Nenhuma localização cadastrada ainda.</p>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </section>
 
@@ -382,20 +488,6 @@
                                 <span class="sensor_status" id="statusLDR" aria-label="Status do sensor LDR" aria-live="polite">--</span>
                             </div>
 
-                            <!-- sensor de chuva -->
-                            <div class="sensor">
-                                <div class="sensor_icone" aria-hidden="true">
-                                    <img src="img/chuva.svg" alt="">
-                                </div>
-
-                                <div>
-                                    <strong>Sensor de chuva</strong>
-                                    <p>Detecção de chuva (Mostra se está chovendo ou não)</p>
-                                </div>
-
-                                <span class="sensor_status" id="statusChuva" aria-label="Status do sensor de chuva" aria-live="polite">--</span>
-                            </div>
-
                             <!-- sensor de gases -->
                             <div class="sensor">
                                 <div class="sensor_icone" aria-hidden="true">
@@ -475,18 +567,6 @@
                         <strong id="pressaoMedia" aria-live="polite">--</strong>
                     </div>
 
-                    <!-- condição da chuva -->
-                    <div class="periodo_item">
-                        <div class="periodo_info">
-                            <img src="img/chuva.svg" alt="" aria-hidden="true">
-                            <span>Chuva</span>
-                        </div>
-
-                        <strong id="chuvaResumo" aria-live="polite">
-                            Aguardando dados...
-                        </strong>
-                    </div>
-
                     <!-- luminosidade média -->
                     <div class="periodo_item">
                         <div class="periodo_info">
@@ -564,18 +644,6 @@
 
                         <span class="alerta_hora" id="horaAlertaOndaCalor"></span>
                     </div>
-
-                    <!-- seca -->
-                    <div class="alerta" id="alertaSeca" role="alert" style="display: none;">
-                        <div class="alerta_tipo alerta_amarelo" id="tipoAlertaSeca" aria-hidden="true"></div>
-
-                        <div class="alerta_texto">
-                            <strong id="tituloAlertaSeca"></strong>
-                            <p id="mensagemAlertaSeca"></p>
-                        </div>
-
-                        <span class="alerta_hora" id="horaAlertaSeca"></span>
-                    </div>
                 </div>
 
                 <div id="resumoAcessibilidade" class="sr-only" aria-live="polite" aria-atomic="true">
@@ -602,7 +670,7 @@
     <!-- Leaflet.js - mapa -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
-    <script src="config.js?v=3"></script>
-    <script src="script.js?v=3"></script>
+    <script src="config.js?v=6"></script>
+    <script src="script.js?v=6"></script>
 </body>
 </html>

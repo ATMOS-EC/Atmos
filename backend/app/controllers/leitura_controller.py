@@ -45,8 +45,9 @@ def dados_atuais(estacao_id: str = ESTACAO_PADRAO):
 def historico(
     estacao_id: str = ESTACAO_PADRAO,
     limite: int = Query(100, ge=1, le=1000),
+    localizacao_id: int | None = Query(None, ge=1, description="Filtra leituras atreladas a uma localização específica"),
 ):
     try:
-        return leitura_service.historico(estacao_id, limite)
+        return leitura_service.historico(estacao_id, limite, localizacao_id)
     except Exception as erro:
         raise _erro_banco(erro)

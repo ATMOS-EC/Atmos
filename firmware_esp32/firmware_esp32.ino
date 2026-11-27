@@ -41,9 +41,6 @@ unsigned long ultimaLeitura = 0;
 #define DHTPIN        4       // Pino digital do sensor DHT (GPIO 4)
 #define DHTTYPE       DHT11   // Altere para DHT22 se estiver usando o modelo branco AM2302
 
-#define PIN_CHUVA_DO  16      // Entrada digital do módulo de chuva (D0 - 0 = chuva detectada, 1 = seco)
-#define PIN_CHUVA_AO  34      // Entrada analógica do módulo de chuva (ADC1_CH6 - GPIO 34)
-
 #define PIN_GAS_MQ    35      // Entrada analógica do sensor de gás MQ-135 (ADC1_CH7 - GPIO 35)
 #define PIN_LDR       32      // Entrada analógica do sensor de luminosidade LDR (ADC1_CH4 - GPIO 32)
 
@@ -93,9 +90,6 @@ void setup() {
   Serial.begin(115200);
   delay(1000);
   Serial.println("\n--- [ATMOS] Inicializando Estação Meteorológica ---");
-
-  // Configuração dos pinos digitais
-  pinMode(PIN_CHUVA_DO, INPUT);
 
   // Inicialização do barramento I2C
   Wire.begin(21, 22);
@@ -153,11 +147,6 @@ void loop() {
     // 4. Leitura do Sensor de Luminosidade (LDR)
     int luminosidade = analogRead(PIN_LDR);
 
-    // 5. Leitura do Sensor de Chuva
-    // Módulo digital LM393: LOW quando detecta líquido nas trilhas, HIGH quando seco
-    int leituraChuvaDigital = digitalRead(PIN_CHUVA_DO);
-    bool estaChovendo = (leituraChuvaDigital == LOW);
-
     // Exibição serial de depuração
     Serial.println("\n--- [ATMOS] Leituras dos Sensores ---");
     Serial.printf("Temperatura:  %.2f °C\n", tempDHT);
@@ -165,7 +154,6 @@ void loop() {
     Serial.printf("Pressão:      %.2f hPa\n", pressao);
     Serial.printf("Qualidade Ar: %.2f (ADC: %d)\n", qualidadeAr, rawGas);
     Serial.printf("Luminosidade: %d\n", luminosidade);
-    Serial.printf("Chuva:        %s\n", estaChovendo ? "SIM" : "NÃO");
 
     // Envio HTTP POST se o Wi-Fi estiver conectado
     if (WiFi.status() == WL_CONNECTED) {
@@ -181,7 +169,6 @@ void loop() {
       doc["pressao"]      = serialized(String(pressao, 2));
       doc["qualidade_ar"] = serialized(String(qualidadeAr, 2));
       doc["luminosidade"] = luminosidade;
-      doc["chuva"]        = estaChovendo;
 
       String payloadJson;
       serializeJson(doc, payloadJson);

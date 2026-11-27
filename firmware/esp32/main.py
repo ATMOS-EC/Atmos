@@ -30,7 +30,6 @@ INTERVALO_ENVIO = 10  # Envio contínuo a cada 10 segundos
 # 2. MAPEAMENTO DE PINOS FÍSICOS
 # ==============================================================================
 PIN_DHT       = 4   # GPIO 4 (Sensor DHT com PULL_UP ativado)
-PIN_CHUVA     = 16  # GPIO 16 (Saída D0 da placa de chuva)
 PIN_GAS_ADC   = 35  # GPIO 35 (Sensor de Gás MQ)
 PIN_LDR_ADC   = 32  # GPIO 32 (Sensor LDR de Luz)
 PIN_I2C_SDA   = 21  # GPIO 21 (D21 - SDA BMP280)
@@ -47,10 +46,6 @@ print("="*60)
 # Ativa resistor PULL_UP interno no pino do DHT para estabilizar o sinal de 1-Wire
 pino_dht_hw = Pin(PIN_DHT, Pin.IN, Pin.PULL_UP)
 print("[HARDWARE] Pino GPIO 4 (D4) configurado com PULL-UP interno para o DHT")
-
-# Sensor de Chuva Digital no GPIO 16
-pino_chuva = Pin(PIN_CHUVA, Pin.IN)
-print("[HARDWARE] Sensor de Chuva configurado no GPIO 16 (D16 / RX2)")
 
 # Sensor de Gás MQ (GPIO 35)
 adc_gas = ADC(Pin(PIN_GAS_ADC))
@@ -232,17 +227,13 @@ def obter_leituras_completas():
     # 4. Leitura Analógica do LDR (Luz)
     raw_ldr = adc_ldr.read()
 
-    # 5. Leitura Digital da Chuva
-    chuva = (pino_chuva.value() == 0)
-
     payload = {
         "estacao_id": ESTACAO_ID,
         "temperatura": temp if temp is not None else 23.50,
         "umidade": umid if umid is not None else 50.00,
         "pressao": pressao if pressao is not None else 1013.25,
         "qualidade_ar": float(raw_gas),
-        "luminosidade": int(raw_ldr),
-        "chuva": bool(chuva)
+        "luminosidade": int(raw_ldr)
     }
 
     return payload, temp, umid, modo_dht, (pressao is not None)
@@ -275,7 +266,6 @@ def executar():
             print(f"⏱️  Pressão     : {payload['pressao']} hPa {'(BMP280 Real)' if bmp_ok else '(BMP280 Desconectado)'}")
             print(f"💨 Gás / Ar    : {payload['qualidade_ar']} (ADC Bruto GPIO 35 - MQ)")
             print(f"☀️ Luminosidade: {payload['luminosidade']} (ADC Bruto GPIO 32 - LDR)")
-            print(f"🌧️ Chuva       : {'SIM (Chovendo)' if payload['chuva'] else 'NÃO (Seco)'} (GPIO 16 - Chuva)")
 
             if wlan.isconnected():
                 enviar_dados(payload)

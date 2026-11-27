@@ -17,7 +17,7 @@ def sample():
 
 
 def read_sensor(name):
-    """Nomes: dht, bmp, mq, ldr, rain. Requer HARDWARE_CONFIRMED."""
+    """Nomes: dht, bmp, mq, ldr. Requer HARDWARE_CONFIRMED."""
     global _physical
     validate_config(config)
     if _physical is None:

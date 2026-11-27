@@ -34,6 +34,8 @@ erDiagram
     ESTACOES ||--o{ LEITURAS : "possui (1:N)"
     ESTACOES ||--o{ ALERTAS_CLIMATICOS : "emite (1:N)"
     LEITURAS ||--o| ALERTAS_CLIMATICOS : "origina (1:N)"
+    LOCALIZACOES ||--o{ LEITURAS : "atrela (1:N)"
+    LOCALIZACOES ||--o{ ESTACAO_LOCALIZACAO_ATIVA : "definida em (1:N)"
 
     ESTACOES {
         varchar(20) id PK "Identificador único (ex: ATMOS-01)"
@@ -41,6 +43,20 @@ erDiagram
         double_precision latitude "Coordenada de latitude"
         double_precision longitude "Coordenada de longitude"
         timestamptz criado_em "Registro de inclusão no sistema"
+    }
+
+    LOCALIZACOES {
+        serial id PK "Identificador da localização cadastrada"
+        varchar(120) nome "Nome do local (ex: UNIP, SOBEI)"
+        double_precision latitude "Latitude decimal (-90 a 90)"
+        double_precision longitude "Longitude decimal (-180 a 180)"
+        timestamptz criado_em "Data de cadastro"
+    }
+
+    ESTACAO_LOCALIZACAO_ATIVA {
+        varchar(20) estacao_id PK "Estação monitorada (ex: ATMOS-01)"
+        integer localizacao_id FK "Localização definida atualmente no site"
+        timestamptz atualizado_em "Momento da definição no site"
     }
 
     LEITURAS {
@@ -51,7 +67,6 @@ erDiagram
         numeric(4_2) pressao "Pressão barométrica (hPa)"
         numeric(4_2) qualidade_ar "Índice de pureza/gases"
         integer luminosidade "Nível de luminosidade (Lux / ADC)"
-        integer chuva "Indicador de precipitação (0/1)"
         timestamptz data_hora "Timestamp da leitura com Timezone"
     }
 
@@ -94,7 +109,6 @@ Tabela central de telemetria de séries temporais. Registra todas as amostras co
 | `pressao` | `NUMERIC(4,2)`| **NÃO** | — | Pressão atmosférica medida pelos sensores barométricos. |
 | `qualidade_ar`| `NUMERIC(4,2)`| **NÃO** | — | Concentração/qualidade do ar capturada (ex: MQ-135). |
 | `luminosidade`| `INTEGER` | **NÃO** | — | Intensidade de luz incidente (LDR ou sensor digital em Lux). |
-| `chuva` | `INTEGER` | **NÃO** | — | Status de chuva: binário (0 = ausência, 1 = chuva) ou leitura analógica. |
 | `data_hora` | `TIMESTAMPTZ` | **NÃO** | `CURRENT_TIMESTAMP` | Timestamp oficial de recepção da leitura. |
 
 #### Chaves Estrangeiras & Políticas:
@@ -111,7 +125,7 @@ Registra anomalias, limites operacionais excedidos ou eventos críticos detectad
 | `id_alertas` | `SERIAL` | **NÃO** | Sequência | **Chave Primária**. Identificador do alerta. |
 | `estacao_id` | `VARCHAR(20)` | **NÃO** | — | **Chave Estrangeira** referenciando `estacoes(id)`. |
 | `leitura_id` | `BIGINT` | SIM | `NULL` | **Chave Estrangeira** referenciando a leitura exata que gerou o disparo. |
-| `tipo_alerta`| `VARCHAR(30)` | **NÃO** | — | Classificação (`TEMPERATURA_EXTREMA`, `CHUVA_FORTE`, `AR_TÓXICO`, etc.). |
+| `tipo_alerta`| `VARCHAR(30)` | **NÃO** | — | Classificação (`TEMPERATURA_EXTREMA`, `QUEDA_PRESSAO`, `AR_TÓXICO`, etc.). |
 | `mensagem` | `TEXT` | **NÃO** | — | Texto explicativo da ocorrência gerada pelo sistema. |
 | `data_hora` | `TIMESTAMPTZ` | **NÃO** | `CURRENT_TIMESTAMP` | Timestamp em que o alerta foi disparado. |
 
@@ -145,13 +159,15 @@ CREATE TABLE IF NOT EXISTS leituras (
     pressao NUMERIC(4,2) NOT NULL,
     qualidade_ar NUMERIC(4,2) NOT NULL,
     luminosidade INTEGER NOT NULL,
-    chuva INTEGER NOT NULL,
     data_hora TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_estacao_leitura
         FOREIGN KEY (estacao_id)
         REFERENCES estacoes(id)
         ON DELETE CASCADE
 );
+
+-- Caso o banco já possua a coluna legada 'chuva', execute a migração abaixo:
+-- ALTER TABLE leituras DROP COLUMN IF EXISTS chuva;
 
 -- 3. Criação da tabela de alertas de eventos meteorológicos
 CREATE TABLE IF NOT EXISTS alertas_climaticos (
@@ -170,6 +186,25 @@ CREATE TABLE IF NOT EXISTS alertas_climaticos (
         REFERENCES leituras(id_leitura)
         ON DELETE SET NULL
 );
+
+-- 4. Cadastro de localizações geográficas pelo site
+CREATE TABLE IF NOT EXISTS localizacoes (
+    id SERIAL PRIMARY KEY,
+    nome VARCHAR(120) NOT NULL,
+    latitude DOUBLE PRECISION NOT NULL,
+    longitude DOUBLE PRECISION NOT NULL,
+    criado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 5. Localização ativa definida no site para atrelar novas leituras da estação
+CREATE TABLE IF NOT EXISTS estacao_localizacao_ativa (
+    estacao_id VARCHAR(20) PRIMARY KEY,
+    localizacao_id INTEGER REFERENCES localizacoes(id) ON DELETE SET NULL,
+    atualizado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE leituras
+ADD COLUMN IF NOT EXISTS localizacao_id INTEGER REFERENCES localizacoes(id) ON DELETE SET NULL;
 ```
 
 ---
@@ -195,14 +230,14 @@ ON alertas_climaticos (estacao_id, data_hora DESC);
 1. **Ingestão (`POST /api/dados`):**
    ```python
    # Executado via app.repositories.leitura_repository.inserir
-   INSERT INTO leituras (estacao_id, temperatura, umidade, pressao, qualidade_ar, luminosidade, chuva)
-   VALUES (%s, %s, %s, %s, %s, %s, %s);
+   INSERT INTO leituras (estacao_id, temperatura, umidade, pressao, qualidade_ar, luminosidade)
+   VALUES (%s, %s, %s, %s, %s, %s);
    ```
 
 2. **Última Leitura (`GET /api/dados?estacao_id=ATMOS-01`):**
    ```python
    # Executado via app.repositories.leitura_repository.buscar_ultima
-   SELECT estacao_id, temperatura, umidade, pressao, qualidade_ar, luminosidade, chuva, data_hora
+   SELECT estacao_id, temperatura, umidade, pressao, qualidade_ar, luminosidade, data_hora
    FROM leituras
    WHERE estacao_id = %s
    ORDER BY data_hora DESC
@@ -212,7 +247,7 @@ ON alertas_climaticos (estacao_id, data_hora DESC);
 3. **Histórico para Gráficos (`GET /api/historico?estacao_id=ATMOS-01&limite=100`):**
    ```python
    # Executado via app.repositories.leitura_repository.buscar_historico
-   SELECT estacao_id, temperatura, umidade, pressao, qualidade_ar, luminosidade, chuva, data_hora
+   SELECT estacao_id, temperatura, umidade, pressao, qualidade_ar, luminosidade, data_hora
    FROM leituras
    WHERE estacao_id = %s
    ORDER BY data_hora DESC

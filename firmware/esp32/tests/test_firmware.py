@@ -38,12 +38,11 @@ class PayloadTests(unittest.TestCase):
             payload = build_payload("ATMOS-SIM-01", sensors.read())
             parsed = model(**json.loads(json.dumps(payload)))
             self.assertEqual(parsed.estacao_id, "ATMOS-SIM-01")
-            self.assertIs(type(parsed.chuva), bool)
 
     def test_required_fields_and_types(self):
         self.assertEqual(set(build_payload("SIM", self.reading)), {
             "estacao_id", "temperatura", "umidade", "pressao", "qualidade_ar",
-            "luminosidade", "chuva"})
+            "luminosidade"})
         for key in self.reading:
             invalid = dict(self.reading)
             del invalid[key]
@@ -53,7 +52,7 @@ class PayloadTests(unittest.TestCase):
     def test_invalid_values(self):
         for key, value in (("umidade", 101), ("temperatura", float("nan")),
                            ("pressao", float("inf")), ("qualidade_ar", -1),
-                           ("luminosidade", 2.5), ("chuva", 1), ("temperatura", True)):
+                           ("luminosidade", 2.5), ("temperatura", True)):
             invalid = dict(self.reading)
             invalid[key] = value
             with self.subTest(key=key), self.assertRaises(ValueError):
@@ -226,7 +225,7 @@ class MainLoopTests(unittest.TestCase):
 
 
 class PeripheralTests(unittest.TestCase):
-    def test_dht_interval_adc_and_rain_polarity_without_bmp(self):
+    def test_dht_interval_and_adc_without_bmp(self):
         cfg = types.SimpleNamespace(**{k: getattr(config, k) for k in dir(config) if k.isupper()})
         cfg.HARDWARE_CONFIRMED = True
         cfg.MQ135_WARMUP_SECONDS = 1
@@ -263,9 +262,6 @@ class PeripheralTests(unittest.TestCase):
             self.assertEqual(sensors.read_one("dht")["umidade"], 65.0)
             self.assertEqual(sensors.read_one("mq")["qualidade_ar"], 1234)
             self.assertEqual(sensors.read_one("ldr")["luminosidade"], 1234)
-            self.assertIs(sensors.read_one("rain")["chuva"], True)
-            cfg.RAIN_ACTIVE_LEVEL = 1
-            self.assertIs(sensors.read_one("rain")["chuva"], False)
 
     def test_wifi_reconnect_attempts_are_bounded(self):
         from wifi_manager import WiFiManager

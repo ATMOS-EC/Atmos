@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import CORS_ORIGINS
 from app.controllers.leitura_controller import router as leitura_router
+from app.controllers.localizacao_controller import router as localizacao_router
 
 app = FastAPI(
     title="ATMOS — Estação Meteorológica API",
@@ -30,11 +31,14 @@ def raiz():
             "status": "/api/status",
             "dados_atuais": "/api/dados",
             "historico": "/api/historico",
+            "localizacoes": "/api/localizacoes",
+            "localizacao_ativa": "/api/localizacoes/ativa",
         },
     }
 
 # Rotas sob /api (consumidas pelo frontend na Vercel)
 app.include_router(leitura_router, prefix="/api")
+app.include_router(localizacao_router, prefix="/api")
 
 # Compatibilidade: ESP32 continua podendo enviar POST /dados direto na raiz
 app.include_router(leitura_router, include_in_schema=False)

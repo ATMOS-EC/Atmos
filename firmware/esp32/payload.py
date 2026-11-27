@@ -15,8 +15,6 @@ def _number(value, low, high, name, integer=False):
 def build_payload(station_id, reading):
     if not isinstance(station_id, str) or not station_id.strip():
         raise ValueError("Identificacao da estacao vazia")
-    if type(reading.get("chuva")) is not bool:
-        raise ValueError("Chuva deve ser booleana")
     return {
         "estacao_id": station_id,
         "temperatura": _number(reading.get("temperatura"), -40, 80, "temperatura"),
@@ -24,7 +22,6 @@ def build_payload(station_id, reading):
         "pressao": _number(reading.get("pressao"), 300, 1100, "pressao"),
         "qualidade_ar": _number(reading.get("qualidade_ar"), 0, 4095, "qualidade_ar"),
         "luminosidade": _number(reading.get("luminosidade"), 0, 4095, "luminosidade", True),
-        "chuva": reading["chuva"],
     }
 
 

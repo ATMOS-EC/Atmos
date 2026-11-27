@@ -12,15 +12,11 @@ inicia automaticamente a cada boot; Ctrl+C no console interrompe o programa.
    O envio fisico fica bloqueado por `ALLOW_RAW_ADC_UPLOAD = False`. Mudar para True
    aceita somente um ensaio consciente; nao implementa calibracao nem corrige a tela.
    Precisamos decidir depois entre contrato com unidades explicitas e calibracao real.
-2. **CHUVA FC37:** apenas deteccao booleana, sem milimetros. A tela atual apresenta mm
-   e soma as leituras; essa representacao tambem precisa de revisao futura autorizada.
-   FC37 identifica a placa sensora; confirme a placa comparadora, alimentacao e tensao
-   da saida DO. `RAIN_ACTIVE_LEVEL = 0` e uma hipotese de bancada, ajustavel apos teste.
-3. **HARDWARE:** usuario autorizou ESP32 classico como referencia provisoria. Modelo
+2. **HARDWARE:** usuario autorizou ESP32 classico como referencia provisoria. Modelo
    exato, versao MicroPython e breakout BMP280/MQ135 ainda precisam de confirmacao.
    Nao reutilize esta pinagem automaticamente em C3/S3/S2. `HARDWARE_CONFIRMED` deve
    continuar False ate conferir as ligacoes reais.
-4. **SIMULACAO:** usa `ATMOS-SIM-01`, separada de `ATMOS-01`. Se a tabela `estacoes`
+3. **SIMULACAO:** usa `ATMOS-SIM-01`, separada de `ATMOS-01`. Se a tabela `estacoes`
    tiver chave estrangeira, o identificador simulado precisa existir no banco antes
    do primeiro POST. Nao troque pelo ID real para contornar erro. Nao ha endpoint
    de cadastro de estacao no codigo inspecionado. Nenhuma alteracao de banco foi feita.
@@ -33,7 +29,7 @@ inicia automaticamente a cada boot; Ctrl+C no console interrompe o programa.
 | `config.py` | Valores publicos, pinagem e travas operacionais |
 | `config.example.py` | Exemplo curto; nao e importado pelo programa |
 | `secrets.example.py` | Modelo para criar `secrets.py` local, ignorado pelo Git |
-| `payload.py` | Montagem e validacao dos sete campos; buffer e backoff |
+| `payload.py` | Montagem e validacao dos seis campos; buffer e backoff |
 | `sensors.py` | Simulador e adaptadores para os sensores fisicos |
 | `lib/bmp280.py` | Driver I2C local com compensacao pelos coeficientes de fabrica |
 | `wifi_manager.py` | Conexao Wi-Fi limitada, reconexao e ajuste de relogio via NTP |
@@ -54,17 +50,13 @@ Nao foi criado `boot.py`: nao ha inicializacao que precise ocorrer antes de `mai
   "umidade": 69.5,
   "pressao": 1010.1,
   "qualidade_ar": 910,
-  "luminosidade": 1820,
-  "chuva": false
+  "luminosidade": 1820
 }
 ```
 
 Temperatura em Celsius, umidade em %, pressao absoluta em hPa. Nao e pressao corrigida
 ao nivel do mar. Numeros MQ135/LDR acima sao apenas simulados na escala ADC bruta.
-`chuva` vai como booleano JSON, nao como string. O modelo Pydantic exige esses sete
-campos; repository converte bool em inteiro ao inserir e service devolve chuva como
-float nas consultas. Isso foi confirmado no codigo; o esquema PostgreSQL real nao
-foi consultado. Sensores incompletos impedem o envio da amostra inteira, pois a API
+O modelo Pydantic exige esses seis campos. Sensores incompletos impedem o envio da amostra inteira, pois a API
 nao aceita campos faltantes/nulos. Nao se inventam zeros nem se reutiliza leitura velha.
 
 O firmware aplica faixas locais (DHT22 -40–80 C e 0–100%, BMP280 300–1100 hPa,
@@ -81,15 +73,13 @@ Use numeros GPIO, nao a posicao fisica dos pinos no conector.
 | BMP280 | SCL | 22 | Endereco 0x76 ou 0x77 |
 | MQ135 | AO adaptado | 34 | ADC1; entrada apenas |
 | LDR + resistor | Meio do divisor | 35 | ADC1; entrada apenas |
-| FC37 + comparador | DO adaptado | 27 | Entrada digital; nao ligar AO neste pino para este firmware |
 
 Todos os circuitos devem compartilhar GND. Alimente DHT22 e breakout BMP280 compativeis
 com 3,3 V; confirme o esquema do breakout. O chip BMP280 nao aceita 5 V diretamente.
 Modulos MQ135 frequentemente usam 5 V no aquecedor: confira consumo e fonte adequada;
 nao alimente o aquecedor por GPIO. AO pode ultrapassar a tensao permitida pelo ADC:
 meça/adapte com divisor/buffer apropriado ANTES de conectar. Atenuacao ADC nao protege
-contra sobretensao. O mesmo cuidado vale para DO do comparador FC37: confirme se ha
-pull-up a 5 V e adapte o nivel ou use alimentacao compativel segundo o modulo real.
+contra sobretensao.
 
 LDR: uma montagem inicial e `3V3 → LDR → GPIO35 → resistor → GND` (resistor de 10 kOhm
 e apenas ponto de partida). Nessa montagem o ADC tende a subir com mais luz; inverter
@@ -155,11 +145,10 @@ Para evitar que `main.py` inicie envios ao reiniciar durante este preparo, trans
 somente depois dos ensaios ou salve temporariamente na placa com outro nome.
 
 **4. Sensor individual:** apos confirmar ligacoes e marcar `HARDWARE_CONFIRMED = True`,
-use `diagnostics.read_sensor("dht")`, `"bmp"`, `"mq"`, `"ldr"` ou `"rain"`.
+use `diagnostics.read_sensor("dht")`, `"bmp"`, `"mq"` ou `"ldr"`.
 Esses comandos nao enviam dados, mesmo com `SIMULATION = True`. Respeite 2 segundos
 entre chamadas DHT22. Inicialize uma vez `read_sensor("mq")` e aguarde o aquecimento
-antes de repetir. Molhe/seque a superficie do FC37 com cuidado, mantendo a eletronica
-seca, e confirme se o resultado booleano e correto; ajuste `RAIN_ACTIVE_LEVEL` se preciso.
+antes de repetir.
 O BMP280 e inicializado somente ao pedir pressao; sua ausencia nao impede ensaiar DHT/LDR.
 
 **5. Operacao periodica:** inicialmente deixe `SEND_ENABLED = False`; rode `main.py`

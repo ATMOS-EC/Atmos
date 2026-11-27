@@ -20,14 +20,27 @@ const REGRAS_ALERTAS = {
     quedaPressao: { limite: 6 },
     qualidadeAr: { limite: 100 },
     calorSeco: { temperatura: 35, umidade: 30 },
-    ondaCalor: { temperatura: 35, leituras: 3 },
-    seca: { chuvaMaxima: 1, leituras: 7 }
+    ondaCalor: { temperatura: 35, leituras: 3 }
 };
 
+const STORAGE_LOCALIZACOES = "atmos_localizacoes_v2";
+const STORAGE_LOCAL_ATIVA_ID = "atmos_local_ativa_id_v2";
+const STORAGE_MAPA_LEITURAS = "atmos_leituras_local_map_v2";
+
+let dadosAtuaisBrutos = null;
 let dadosAtuais = null;
+let historicoBruto = [];
 let historico = [];
 let alertas = [];
 const graficos = {};
+
+let localizacoesCadastradas = [];
+let localizacaoAtivaSite = null;
+let rotaLocalizacoesIndisponivel = false;
+let capturaCliqueMapaAtiva = false;
+let marcadorCaptura = null;
+let filtroLocalizacaoSelecionado = "todas";
+let inicializacaoHistoricoLocalConcluida = false;
 
 /*mapa*/
 
@@ -102,6 +115,90 @@ function formatarHora(data) {
         hour: "2-digit",
         minute: "2-digit"
     });
+}
+
+function escaparHTML(valor) {
+    return String(valor ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function extrairDataISO(data) {
+    if (!data) {
+        return null;
+    }
+
+    if (typeof data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.trim())) {
+        return data.trim();
+    }
+
+    const d = new Date(data);
+    if (Number.isNaN(d.getTime())) {
+        return null;
+    }
+
+    const ano = d.getFullYear();
+    const mes = String(d.getMonth() + 1).padStart(2, "0");
+    const dia = String(d.getDate()).padStart(2, "0");
+    return `${ano}-${mes}-${dia}`;
+}
+
+function formatarDataISO(dataISO) {
+    if (!dataISO || !/^\d{4}-\d{2}-\d{2}$/.test(dataISO)) {
+        return "--";
+    }
+    const [ano, mes, dia] = dataISO.split("-");
+    return `${dia}/${mes}/${ano}`;
+}
+
+function hojeISO() {
+    return extrairDataISO(new Date());
+}
+
+async function enviarJSON(url, metodo, corpo = null) {
+    const opcoes = {
+        method: metodo,
+        headers: {
+            "Content-Type": "application/json"
+        }
+    };
+    if (corpo !== null) {
+        opcoes.body = JSON.stringify(corpo);
+    }
+
+    try {
+        const resposta = await fetch(url, opcoes);
+        if (!resposta.ok) {
+            const erroHttp = new Error(`Erro HTTP ${resposta.status}`);
+            erroHttp.status = resposta.status;
+            throw erroHttp;
+        }
+        return await resposta.json();
+    } catch (erro) {
+        if (
+            !erro.status &&
+            (url.includes("127.0.0.1:8000") || url.includes("localhost:8000")) &&
+            prodApiBase
+        ) {
+            const fallbackUrl = url.replace(
+                /https?:\/\/(127\.0\.0\.1|localhost):8000/,
+                prodApiBase.replace(/\/+$/, "")
+            );
+            const respostaFallback = await fetch(fallbackUrl, opcoes);
+            if (!respostaFallback.ok) {
+                const erroFallback = new Error(`Erro HTTP ${respostaFallback.status}`);
+                erroFallback.status = respostaFallback.status;
+                throw erroFallback;
+            }
+            backendBase = prodApiBase;
+            API_URL = `${backendBase.replace(/\/+$/, "")}/api`;
+            return await respostaFallback.json();
+        }
+        throw erro;
+    }
 }
 
 async function buscarJSON(url) {
@@ -182,9 +279,58 @@ function inicializarMapa() {
             maxZoom: 19
         }
     ).addTo(mapa);
+
+    mapa.on("click", aoClicarNoMapa);
 }
 
-function atualizarMapa(latitude, longitude) {
+function aoClicarNoMapa(evento) {
+    if (!evento || !evento.latlng) {
+        return;
+    }
+
+    const inputLat = pegarElemento("inputLatitude");
+    const inputLon = pegarElemento("inputLongitude");
+    if (!capturaCliqueMapaAtiva && (!inputLat || document.activeElement !== inputLat)) {
+        // Permite captura explícita pelo botão sem atrapalhar navegação normal no mapa
+        if (!capturaCliqueMapaAtiva) {
+            return;
+        }
+    }
+
+    const lat = Number(evento.latlng.lat.toFixed(6));
+    const lon = Number(evento.latlng.lng.toFixed(6));
+
+    if (inputLat) inputLat.value = lat;
+    if (inputLon) inputLon.value = lon;
+
+    if (!marcadorCaptura) {
+        marcadorCaptura = L.circleMarker([lat, lon], {
+            radius: 8,
+            color: "#10b981",
+            fillColor: "#10b981",
+            fillOpacity: 0.7
+        }).addTo(mapa);
+    } else {
+        marcadorCaptura.setLatLng([lat, lon]);
+    }
+
+    desativarCapturaMapa();
+    exibirFeedback("feedbackLocalizacao", `Coordenadas capturadas no mapa: ${lat}, ${lon}`, "sucesso");
+
+    const secao = pegarElemento("secaoLocalizacoes");
+    if (secao) {
+        secao.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+}
+
+function removerMarcadorEstacao() {
+    if (mapa && marcadorEstacao) {
+        mapa.removeLayer(marcadorEstacao);
+        marcadorEstacao = null;
+    }
+}
+
+function atualizarMapa(latitude, longitude, rotuloPopup = null) {
     if (!mapa) {
         return;
     }
@@ -206,7 +352,7 @@ function atualizarMapa(latitude, longitude) {
         marcadorEstacao.setLatLng(coordenadas);
     }
 
-    atualizarPopupMapa();
+    atualizarPopupMapa(rotuloPopup, latitude, longitude);
 
     /*centraliza mapa*/
 
@@ -216,24 +362,33 @@ function atualizarMapa(latitude, longitude) {
     );
 }
 
-function atualizarPopupMapa() {
-    if (!marcadorEstacao || !dadosAtuais) {
+function atualizarPopupMapa(rotuloCustom = null, latCustom = null, lonCustom = null) {
+    if (!marcadorEstacao) {
         return;
     }
 
-    const temperatura = numero(dadosAtuais.temperatura);
-    const umidade = numero(dadosAtuais.umidade);
-    const pressao = numero(dadosAtuais.pressao);
+    const temperatura = dadosAtuais ? numero(dadosAtuais.temperatura) : "--";
+    const umidade = dadosAtuais ? numero(dadosAtuais.umidade) : "--";
+    const pressao = dadosAtuais ? numero(dadosAtuais.pressao) : "--";
 
-    const local = dadosAtuais.localizacao ||
-        dadosAtuais.local ||
-        "Estação meteorológica";
+    const local = escaparHTML(
+        rotuloCustom ||
+        (dadosAtuais && (dadosAtuais.localizacao || dadosAtuais.local)) ||
+        "Localização vinculada"
+    );
+
+    const latExibida = Number.isFinite(Number(latCustom))
+        ? Number(latCustom).toFixed(5)
+        : (dadosAtuais && Number.isFinite(Number(dadosAtuais.latitude)) ? Number(dadosAtuais.latitude).toFixed(5) : "--");
+    const lonExibida = Number.isFinite(Number(lonCustom))
+        ? Number(lonCustom).toFixed(5)
+        : (dadosAtuais && Number.isFinite(Number(dadosAtuais.longitude)) ? Number(dadosAtuais.longitude).toFixed(5) : "--");
 
     marcadorEstacao.bindPopup(`
         <div>
-            <strong>Estação ATMOS</strong>
+            <strong>ATMOS — ${local}</strong>
             <br>
-            <span>${local}</span>
+            <small>${latExibida}, ${lonExibida}</small>
             <hr>
             <div>${temperatura} °C</div>
             <div>${umidade} %</div>
@@ -340,30 +495,27 @@ function atualizarStatusSensor(id, conectado) {
 
 /*dados atuais*/
 
-function atualizarDadosAtuais(dados) {
+function atualizarDadosAtuais(dadosBrutos) {
+    dadosAtuaisBrutos = dadosBrutos;
+    const dados = enriquecerLeituraComLocalizacao(dadosBrutos, true);
     dadosAtuais = dados;
 
     const valorGas = dados.qualidadeAr !== undefined ? dados.qualidadeAr : dados.qualidade_ar;
-    const chovendo = Number(dados.chuva) > 0 || dados.chuva === true;
 
     // 1. Destaque principal
     texto("temperaturaDestaque", `${numero(dados.temperatura)} °C`);
-    texto("statusChuvaTexto", chovendo ? "🌧️ Chuva detectada" : "☀️ Sem chuva no momento");
-    texto("chuvaResumo", chovendo ? "Chuva detectada" : "Sem chuva");
 
     // 2. Cards de métricas
     texto("temperatura", numero(dados.temperatura));
     texto("umidade", numero(dados.umidade));
     texto("pressao", numero(dados.pressao));
     texto("luminosidade", numero(dados.luminosidade));
-    texto("chuva", chovendo ? "Sim" : "Não");
     texto("qualidadeAr", numero(valorGas));
 
     texto("temperaturaInfo", "Temperatura atual da estação");
     texto("umidadeInfo", "Umidade relativa atual");
     texto("pressaoInfo", "Pressão atmosférica atual");
     texto("luminosidadeInfo", "Luminosidade atual");
-    texto("chuvaInfo", chovendo ? "Chuva registrada" : "Sem chuva");
     texto("qualidadeArInfo", "Qualidade do ar atual");
 
     texto(
@@ -384,11 +536,6 @@ function atualizarDadosAtuais(dados) {
     texto(
         "graficoLuminosidadeAtual",
         `${numero(dados.luminosidade)} lux`
-    );
-
-    texto(
-        "graficoChuvaAtual",
-        chovendo ? "1 mm" : "0 mm"
     );
 
     texto(
@@ -428,41 +575,138 @@ function atualizarGauge(id, valor) {
 
 /*localização*/
 
+function chaveUnicaLeitura(leitura) {
+    if (!leitura) return "";
+    if (leitura.id_leitura !== undefined && leitura.id_leitura !== null) {
+        return `id:${leitura.id_leitura}`;
+    }
+    return `ts:${leitura.data_hora || leitura.data || leitura.timestamp || leitura.created_at || ""}`;
+}
+
+function obterMapaLeiturasLocal() {
+    try {
+        const bruto = localStorage.getItem(STORAGE_MAPA_LEITURAS);
+        const obj = bruto ? JSON.parse(bruto) : {};
+        return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : {};
+    } catch {
+        return {};
+    }
+}
+
+function salvarMapaLeiturasLocal(mapaObj) {
+    try {
+        localStorage.setItem(STORAGE_MAPA_LEITURAS, JSON.stringify(mapaObj));
+    } catch {
+        // Ignora erro de quota
+    }
+}
+
+function enriquecerLeituraComLocalizacao(leitura, ehLeituraRecente = false) {
+    if (!leitura) {
+        return leitura;
+    }
+
+    // 1. Se o backend PostgreSQL já trouxe a localização atrelada na linha da leitura, usa diretamente
+    const temCoordenadasBackend =
+        Boolean(leitura.localizacao) &&
+        leitura.latitude !== null &&
+        leitura.latitude !== undefined &&
+        leitura.longitude !== null &&
+        leitura.longitude !== undefined &&
+        Number.isFinite(Number(leitura.latitude)) &&
+        Number.isFinite(Number(leitura.longitude));
+
+    if (temCoordenadasBackend) {
+        return {
+            ...leitura,
+            latitude: Number(leitura.latitude),
+            longitude: Number(leitura.longitude),
+            localizacao_vinculada: true
+        };
+    }
+
+    // 2. Modo fallback local (caso a API remota ainda não tenha publicado as rotas /localizacoes):
+    // atrela novas leituras observadas à localização que estiver definida no site no momento da chegada
+    if (rotaLocalizacoesIndisponivel) {
+        const chave = chaveUnicaLeitura(leitura);
+        if (chave) {
+            const mapaLocal = obterMapaLeiturasLocal();
+            if (!(chave in mapaLocal)) {
+                if (inicializacaoHistoricoLocalConcluida && ehLeituraRecente && localizacaoAtivaSite) {
+                    mapaLocal[chave] = localizacaoAtivaSite.id;
+                } else {
+                    mapaLocal[chave] = null;
+                }
+                salvarMapaLeiturasLocal(mapaLocal);
+            }
+
+            const locIdAtrelada = mapaLocal[chave];
+            if (locIdAtrelada !== null && locIdAtrelada !== undefined) {
+                const locEncontrada = localizacoesCadastradas.find(l => String(l.id) === String(locIdAtrelada));
+                if (locEncontrada) {
+                    return {
+                        ...leitura,
+                        localizacao_id: locEncontrada.id,
+                        localizacao: locEncontrada.nome,
+                        latitude: Number(locEncontrada.latitude),
+                        longitude: Number(locEncontrada.longitude),
+                        localizacao_vinculada: true
+                    };
+                }
+            }
+        }
+    }
+
+    return {
+        ...leitura,
+        localizacao_id: leitura.localizacao_id ?? null,
+        localizacao: null,
+        latitude: null,
+        longitude: null,
+        localizacao_vinculada: false
+    };
+}
+
 function atualizarLocalizacao(dados) {
-    const local =
-        dados.localizacao ||
-        dados.local ||
-        "Estação meteorológica";
+    // Prioridade visual do destaque e do mapa:
+    // 1) filtro específico selecionado, 2) localização ativa definida no site, 3) localização da última leitura
+    let alvo = null;
 
-    const latitude = dados.latitude;
-    const longitude = dados.longitude;
-
-    texto("localizacaoEstacao", local);
-    texto("localizacaoMapa", local);
-
-    if (
-        Number.isFinite(Number(latitude)) &&
-        Number.isFinite(Number(longitude))
+    if (filtroLocalizacaoSelecionado !== "todas") {
+        alvo = localizacoesCadastradas.find(l => String(l.id) === String(filtroLocalizacaoSelecionado)) || null;
+    } else if (localizacaoAtivaSite) {
+        alvo = localizacaoAtivaSite;
+    } else if (
+        dados &&
+        dados.localizacao &&
+        Number.isFinite(Number(dados.latitude)) &&
+        Number.isFinite(Number(dados.longitude))
     ) {
-        const lat = Number(latitude);
-        const lon = Number(longitude);
+        alvo = {
+            nome: dados.localizacao,
+            latitude: Number(dados.latitude),
+            longitude: Number(dados.longitude)
+        };
+    }
 
-        texto(
-            "coordenadasEstacao",
-            `${lat.toFixed(5)}, ${lon.toFixed(5)}`
-        );
+    if (alvo && Number.isFinite(Number(alvo.latitude)) && Number.isFinite(Number(alvo.longitude))) {
+        const lat = Number(alvo.latitude);
+        const lon = Number(alvo.longitude);
 
-        texto(
-            "latitudeEstacao",
-            lat.toFixed(5)
-        );
+        texto("localizacaoEstacao", alvo.nome);
+        texto("localizacaoMapa", alvo.nome);
+        texto("coordenadasEstacao", `${lat.toFixed(5)}, ${lon.toFixed(5)}`);
+        texto("latitudeEstacao", lat.toFixed(5));
+        texto("longitudeEstacao", lon.toFixed(5));
 
-        texto(
-            "longitudeEstacao",
-            lon.toFixed(5)
-        );
-
-        atualizarMapa(lat, lon);
+        atualizarMapa(lat, lon, alvo.nome);
+    } else {
+        texto("localizacaoEstacao", "Nenhuma localização definida");
+        texto("coordenadasEstacao", "Defina uma localização para atrelar as leituras");
+        texto("localizacaoMapa", "Nenhuma localização definida no site");
+        texto("latitudeEstacao", "--");
+        texto("longitudeEstacao", "--");
+        removerMarcadorEstacao();
     }
 }
 
@@ -504,13 +748,11 @@ function atualizarSensores(dados) {
     const tempValida = Number.isFinite(Number(dados.temperatura)) && Number.isFinite(Number(dados.umidade));
     const pressaoValida = Number.isFinite(Number(dados.pressao)) && Number(dados.pressao) !== 1013.25;
     const ldrValido = Number.isFinite(Number(dados.luminosidade));
-    const chuvaValida = dados.chuva !== null && dados.chuva !== undefined;
     const gasValido = Number.isFinite(Number(dados.qualidadeAr !== undefined ? dados.qualidadeAr : dados.qualidade_ar));
 
     atualizarStatusSensor("statusDHT22", tempValida);
     atualizarStatusSensor("statusBMP280", pressaoValida);
     atualizarStatusSensor("statusLDR", ldrValido);
-    atualizarStatusSensor("statusChuva", chuvaValida);
     atualizarStatusSensor("statusGases", gasValido);
 }
 
@@ -609,29 +851,6 @@ function verificarAlertas() {
         );
     }
 
-    /*seca*/
-
-    const ultimasChuvas = historico
-        .slice(-REGRAS_ALERTAS.seca.leituras)
-        .map(item => Number(item.chuva))
-        .filter(Number.isFinite);
-
-    if (
-        ultimasChuvas.length >=
-        REGRAS_ALERTAS.seca.leituras &&
-        ultimasChuvas.every(
-            valor =>
-                valor <= REGRAS_ALERTAS.seca.chuvaMaxima
-        )
-    ) {
-        criarAlerta(
-            "seca",
-            "Possível período de seca",
-            "As últimas leituras apresentam baixo volume de chuva.",
-            "Atenção"
-        );
-    }
-
     atualizarAlertas();
 }
 
@@ -655,8 +874,7 @@ function atualizarAlertas() {
         "pressao",
         "ar",
         "calorSeco",
-        "ondaCalor",
-        "seca"
+        "ondaCalor"
     ];
 
     ids.forEach(id => {
@@ -692,28 +910,48 @@ function atualizarAlertas() {
 
 /*resumo do período*/
 
+function obterHistoricoVisivel() {
+    if (filtroLocalizacaoSelecionado === "todas") {
+        return historico;
+    }
+    if (filtroLocalizacaoSelecionado === "sem_local") {
+        return historico.filter(item => !item.localizacao);
+    }
+    return historico.filter(item => String(item.localizacao_id) === String(filtroLocalizacaoSelecionado));
+}
+
 function atualizarResumoPeriodo() {
-    if (!historico.length) {
+    const base = obterHistoricoVisivel();
+    const locFiltro = localizacoesCadastradas.find(l => String(l.id) === String(filtroLocalizacaoSelecionado));
+    texto(
+        "periodoAtual",
+        filtroLocalizacaoSelecionado === "todas"
+            ? "Hoje"
+            : (locFiltro ? locFiltro.nome : "Sem local")
+    );
+
+    if (!base.length) {
+        texto("temperaturaMaxima", "--");
+        texto("temperaturaMinima", "--");
+        texto("umidadeMedia", "--");
+        texto("pressaoMedia", "--");
+        texto("luminosidadeMedia", "--");
         return;
     }
 
-    const temperaturas = historico
+    const temperaturas = base
         .map(item => Number(item.temperatura))
         .filter(Number.isFinite);
 
-    const umidades = historico
+    const umidades = base
         .map(item => Number(item.umidade))
         .filter(Number.isFinite);
 
-    const pressoes = historico
+    const pressoes = base
         .map(item => Number(item.pressao))
         .filter(Number.isFinite);
 
-    const chuvas = historico
-        .map(item => Number(item.chuva))
-        .filter(Number.isFinite);
-
-    const luminosidades = historico
+    const luminosidades = base
         .map(item => Number(item.luminosidade))
         .filter(Number.isFinite);
 
@@ -748,16 +986,6 @@ function atualizarResumoPeriodo() {
         texto(
             "pressaoMedia",
             `${media.toFixed(1)} hPa`
-        );
-    }
-
-    if (chuvas.length) {
-        const total =
-            chuvas.reduce((a, b) => a + b, 0);
-
-        texto(
-            "chuvaAcumulada",
-            `${total.toFixed(1)} mm`
         );
     }
 
@@ -865,11 +1093,12 @@ function criarGrafico(chave, id, tipo, label, labels, valores) {
 }
 
 function atualizarGraficos() {
-    if (!historico.length) {
+    const base = obterHistoricoVisivel();
+    if (!base.length) {
         return;
     }
 
-    const labels = historico.map(item => {
+    const labels = base.map(item => {
         const data =
             item.data ||
             item.timestamp ||
@@ -884,7 +1113,7 @@ function atualizarGraficos() {
         "line",
         "Temperatura",
         labels,
-        historico.map(item => Number(item.temperatura))
+        base.map(item => Number(item.temperatura))
     );
 
     criarGrafico(
@@ -893,7 +1122,7 @@ function atualizarGraficos() {
         "line",
         "Umidade",
         labels,
-        historico.map(item => Number(item.umidade))
+        base.map(item => Number(item.umidade))
     );
 
     criarGrafico(
@@ -902,16 +1131,7 @@ function atualizarGraficos() {
         "line",
         "Pressão",
         labels,
-        historico.map(item => Number(item.pressao))
-    );
-
-    criarGrafico(
-        "chuva",
-        "graficoChuva",
-        "line",
-        "Chuva",
-        labels,
-        historico.map(item => Number(item.chuva))
+        base.map(item => Number(item.pressao))
     );
 }
 
@@ -1036,20 +1256,28 @@ async function buscarHistorico() {
         );
 
         if (Array.isArray(resposta)) {
-            historico = resposta;
+            historicoBruto = resposta;
         } else {
-            historico =
+            historicoBruto =
                 resposta.historico ||
                 resposta.dados ||
                 resposta.leituras ||
                 [];
         }
 
+        const ehPrimeiraCarga = !inicializacaoHistoricoLocalConcluida;
+        historico = historicoBruto.map((item, idx) =>
+            enriquecerLeituraComLocalizacao(item, !ehPrimeiraCarga && idx === historicoBruto.length - 1)
+        );
+        inicializacaoHistoricoLocalConcluida = true;
+
+        atualizarOpcoesFiltroLocalizacao();
         atualizarResumoPeriodo();
         atualizarGraficos();
         verificarAlertas();
         gerarResumoAcessibilidade();
         atualizarTabelaHistorico();
+        renderizarListaLocalizacoes();
 
     } catch (erro) {
         console.error(
@@ -1061,26 +1289,533 @@ async function buscarHistorico() {
 
 function atualizarTabelaHistorico() {
     const tbody = pegarElemento("ultimasLeituras");
-    if (!tbody || !historico || !historico.length) {
+    if (!tbody) {
         return;
     }
 
-    const ultimas = historico.slice(-10).reverse();
+    const base = obterHistoricoVisivel();
+    if (!base.length) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="6">Nenhuma leitura registrada para o filtro selecionado.</td>
+            </tr>
+        `;
+        return;
+    }
+
+    const limiteLinhas = filtroLocalizacaoSelecionado === "todas" ? 15 : 50;
+    const ultimas = base.slice(-limiteLinhas).reverse();
     tbody.innerHTML = ultimas.map(item => {
         const data = item.data_hora || item.data || item.timestamp || item.created_at;
-        const chovendo = Number(item.chuva) > 0 || item.chuva === true;
         const valorGas = item.qualidadeAr !== undefined ? item.qualidadeAr : item.qualidade_ar;
+        const temLocal =
+            Boolean(item.localizacao) &&
+            Number.isFinite(Number(item.latitude)) &&
+            Number.isFinite(Number(item.longitude));
+
+        const celulaLocalizacao = temLocal
+            ? `<div class="celula_local_tabela">
+                    <strong>📍 ${escaparHTML(item.localizacao)}</strong>
+                    <small>${Number(item.latitude).toFixed(5)}, ${Number(item.longitude).toFixed(5)}</small>
+               </div>`
+            : `<span class="sem_local_tabela">Sem localização</span>`;
+
         return `
             <tr>
                 <td>${formatarDataHora(data)}</td>
+                <td>${celulaLocalizacao}</td>
                 <td><strong>${numero(item.temperatura)} °C</strong></td>
                 <td>${numero(item.umidade)} %</td>
                 <td>${numero(item.pressao)} hPa</td>
                 <td>${numero(valorGas)}</td>
-                <td>${chovendo ? '🌧️ Sim' : '☀️ Não'}</td>
             </tr>
         `;
     }).join("");
+}
+
+/*gestão de localizações e localização ativa no site*/
+
+function lerStorageSeguro(chave) {
+    try {
+        const bruto = localStorage.getItem(chave);
+        const lista = bruto ? JSON.parse(bruto) : [];
+        return Array.isArray(lista) ? lista : [];
+    } catch {
+        return [];
+    }
+}
+
+function salvarStorageSeguro(chave, valor) {
+    try {
+        localStorage.setItem(chave, JSON.stringify(valor));
+    } catch (erro) {
+        console.warn("Não foi possível persistir no localStorage:", erro);
+    }
+}
+
+function exibirFeedback(id, mensagem, tipo = "sucesso") {
+    const el = pegarElemento(id);
+    if (!el) {
+        return;
+    }
+    el.textContent = mensagem;
+    el.className = `feedback_form ${tipo}`;
+}
+
+function contarLeiturasDaLocalizacao(locId) {
+    if (!historico.length) {
+        return 0;
+    }
+    return historico.filter(item => String(item.localizacao_id) === String(locId)).length;
+}
+
+function atualizarCardLocalizacaoAtiva() {
+    const card = pegarElemento("cardLocalizacaoAtiva");
+    const ponto = pegarElemento("pontoLocalAtiva");
+
+    if (localizacaoAtivaSite) {
+        const lat = Number(localizacaoAtivaSite.latitude).toFixed(5);
+        const lon = Number(localizacaoAtivaSite.longitude).toFixed(5);
+        card?.classList.remove("inativa");
+        ponto?.classList.remove("off");
+        texto("nomeLocalAtiva", localizacaoAtivaSite.nome);
+        texto(
+            "coordLocalAtiva",
+            `Lat: ${lat} | Lon: ${lon} — As novas leituras recebidas serão atreladas a esta localização.`
+        );
+    } else {
+        card?.classList.add("inativa");
+        ponto?.classList.add("off");
+        texto("nomeLocalAtiva", "Nenhuma localização definida no site");
+        texto(
+            "coordLocalAtiva",
+            "Cadastre ou selecione uma localização abaixo para atrelar as próximas leituras."
+        );
+    }
+
+    atualizarLocalizacao(dadosAtuais);
+}
+
+function atualizarOpcoesFiltroLocalizacao() {
+    const selectFiltro = pegarElemento("filtroLocalizacaoHistorico");
+    if (!selectFiltro) {
+        return;
+    }
+
+    const valorAnterior = filtroLocalizacaoSelecionado;
+    const opcoes = [
+        `<option value="todas">Todas as localizações</option>`,
+        ...localizacoesCadastradas.map(loc =>
+            `<option value="${escaparHTML(loc.id)}">${escaparHTML(loc.nome)}</option>`
+        )
+    ];
+
+    if (historico.some(item => !item.localizacao)) {
+        opcoes.push(`<option value="sem_local">Sem localização atrelada</option>`);
+    }
+
+    selectFiltro.innerHTML = opcoes.join("");
+
+    const aindaValido =
+        valorAnterior === "todas" ||
+        (valorAnterior === "sem_local" && historico.some(i => !i.localizacao)) ||
+        localizacoesCadastradas.some(l => String(l.id) === String(valorAnterior));
+
+    if (aindaValido) {
+        selectFiltro.value = String(valorAnterior);
+    } else {
+        filtroLocalizacaoSelecionado = "todas";
+        selectFiltro.value = "todas";
+    }
+}
+
+function renderizarSelectLocalizacaoAtiva(idPreferido = null) {
+    const select = pegarElemento("selectLocalizacaoAtiva");
+    if (!select) {
+        return;
+    }
+
+    if (!localizacoesCadastradas.length) {
+        select.innerHTML = `<option value="">Cadastre uma localização primeiro...</option>`;
+        return;
+    }
+
+    select.innerHTML = localizacoesCadastradas.map(loc => {
+        const lat = Number(loc.latitude).toFixed(5);
+        const lon = Number(loc.longitude).toFixed(5);
+        const sufixo = loc.ativa ? " (Definida no site)" : "";
+        return `<option value="${escaparHTML(loc.id)}">${escaparHTML(loc.nome)} (${lat}, ${lon})${sufixo}</option>`;
+    }).join("");
+
+    const alvoId = idPreferido ?? (localizacaoAtivaSite ? localizacaoAtivaSite.id : localizacoesCadastradas[0].id);
+    if (alvoId !== null && alvoId !== undefined) {
+        select.value = String(alvoId);
+    }
+}
+
+function renderizarListaLocalizacoes() {
+    const container = pegarElemento("listaLocalizacoes");
+    if (!container) {
+        return;
+    }
+
+    if (!localizacoesCadastradas.length) {
+        container.innerHTML = `<p class="lista_vazia_local">Nenhuma localização cadastrada ainda.</p>`;
+        return;
+    }
+
+    container.innerHTML = localizacoesCadastradas.map(loc => {
+        const lat = Number(loc.latitude).toFixed(5);
+        const lon = Number(loc.longitude).toFixed(5);
+        const qtdNoHistorico = contarLeiturasDaLocalizacao(loc.id);
+        const total = Math.max(Number(loc.total_leituras || 0), qtdNoHistorico);
+        const textoQtd = total === 1 ? "1 leitura" : `${total} leituras`;
+        const ehAtiva = Boolean(loc.ativa) || (localizacaoAtivaSite && String(localizacaoAtivaSite.id) === String(loc.id));
+
+        return `
+            <div class="item_registro_local">
+                <div class="item_registro_info">
+                    <strong>
+                        ${ehAtiva ? `<span class="badge_local_ativa">Definida no site</span>` : ""}
+                        ${escaparHTML(loc.nome)}
+                    </strong>
+                    <small>${lat}, ${lon} • ${textoQtd}</small>
+                </div>
+                <div class="item_registro_acoes">
+                    ${ehAtiva ? "" : `
+                        <button type="button" class="btn_acao_mini" data-acao="ativar-local" data-id="${escaparHTML(loc.id)}">
+                            Definir no site
+                        </button>
+                    `}
+                    <button type="button" class="btn_acao_mini" data-acao="mapa-local" data-id="${escaparHTML(loc.id)}">
+                        Mapa
+                    </button>
+                    <button type="button" class="btn_acao_mini perigo" data-acao="excluir-local" data-id="${escaparHTML(loc.id)}">
+                        Excluir
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join("");
+}
+
+function sincronizarEstadoLocalizacoesUI() {
+    localizacaoAtivaSite = localizacoesCadastradas.find(l => Boolean(l.ativa)) || null;
+    atualizarCardLocalizacaoAtiva();
+    renderizarSelectLocalizacaoAtiva();
+    renderizarListaLocalizacoes();
+    atualizarOpcoesFiltroLocalizacao();
+}
+
+async function carregarLocalizacoes() {
+    if (!rotaLocalizacoesIndisponivel) {
+        try {
+            const locaisRemotos = await buscarJSON(`${API_URL}/localizacoes`);
+            if (Array.isArray(locaisRemotos)) {
+                localizacoesCadastradas = locaisRemotos;
+                salvarStorageSeguro(STORAGE_LOCALIZACOES, localizacoesCadastradas);
+                sincronizarEstadoLocalizacoesUI();
+                return;
+            }
+        } catch (erro) {
+            rotaLocalizacoesIndisponivel = true;
+            console.info("[ATMOS] Utilizando armazenamento local para localizações até publicação da API:", erro.message);
+        }
+    }
+
+    localizacoesCadastradas = lerStorageSeguro(STORAGE_LOCALIZACOES);
+    const idAtivaSalva = localStorage.getItem(STORAGE_LOCAL_ATIVA_ID);
+    if (idAtivaSalva) {
+        localizacoesCadastradas = localizacoesCadastradas.map(loc => ({
+            ...loc,
+            ativa: String(loc.id) === String(idAtivaSalva)
+        }));
+    }
+    sincronizarEstadoLocalizacoesUI();
+}
+
+async function definirLocalizacaoAtivaPorId(idEscolhido) {
+    const localObj = localizacoesCadastradas.find(l => String(l.id) === String(idEscolhido));
+    if (!localObj) {
+        exibirFeedback("feedbackLocalAtiva", "Selecione uma localização válida.", "erro");
+        return;
+    }
+
+    if (!rotaLocalizacoesIndisponivel) {
+        try {
+            await enviarJSON(`${API_URL}/localizacoes/ativa`, "PUT", {
+                localizacao_id: Number(localObj.id)
+            });
+            await carregarLocalizacoes();
+            exibirFeedback(
+                "feedbackLocalAtiva",
+                `"${localObj.nome}" está definida no site! Novas leituras serão atreladas a ela.`,
+                "sucesso"
+            );
+            return;
+        } catch (erro) {
+            rotaLocalizacoesIndisponivel = true;
+        }
+    }
+
+    localizacoesCadastradas = localizacoesCadastradas.map(loc => ({
+        ...loc,
+        ativa: String(loc.id) === String(localObj.id)
+    }));
+    salvarStorageSeguro(STORAGE_LOCALIZACOES, localizacoesCadastradas);
+    try {
+        localStorage.setItem(STORAGE_LOCAL_ATIVA_ID, String(localObj.id));
+    } catch {
+        // Ignora erro
+    }
+    sincronizarEstadoLocalizacoesUI();
+    exibirFeedback(
+        "feedbackLocalAtiva",
+        `"${localObj.nome}" está definida no site! Novas leituras serão atreladas a ela.`,
+        "sucesso"
+    );
+}
+
+async function aoSubmeterCadastroLocalizacao(evento) {
+    evento.preventDefault();
+
+    const inputNome = pegarElemento("inputNomeLocalizacao");
+    const inputLat = pegarElemento("inputLatitude");
+    const inputLon = pegarElemento("inputLongitude");
+    const checkAtiva = pegarElemento("checkDefinirAtiva");
+
+    const nome = (inputNome?.value || "").trim();
+    const latitude = Number(String(inputLat?.value || "").replace(",", "."));
+    const longitude = Number(String(inputLon?.value || "").replace(",", "."));
+    const definirAtiva = checkAtiva ? Boolean(checkAtiva.checked) : true;
+
+    if (!nome) {
+        exibirFeedback("feedbackLocalizacao", "Informe o nome da localização.", "erro");
+        inputNome?.focus();
+        return;
+    }
+
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || inputLat?.value === "") {
+        exibirFeedback("feedbackLocalizacao", "Informe uma latitude válida entre -90 e 90.", "erro");
+        inputLat?.focus();
+        return;
+    }
+
+    if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180 || inputLon?.value === "") {
+        exibirFeedback("feedbackLocalizacao", "Informe uma longitude válida entre -180 e 180.", "erro");
+        inputLon?.focus();
+        return;
+    }
+
+    let novaLocalizacao = null;
+
+    if (!rotaLocalizacoesIndisponivel) {
+        try {
+            const resposta = await enviarJSON(`${API_URL}/localizacoes`, "POST", {
+                nome,
+                latitude,
+                longitude,
+                definir_ativa: definirAtiva
+            });
+            novaLocalizacao = resposta.localizacao;
+            await carregarLocalizacoes();
+        } catch (erro) {
+            rotaLocalizacoesIndisponivel = true;
+        }
+    }
+
+    if (!novaLocalizacao) {
+        if (definirAtiva) {
+            localizacoesCadastradas = localizacoesCadastradas.map(l => ({ ...l, ativa: false }));
+        }
+        novaLocalizacao = {
+            id: Date.now(),
+            nome,
+            latitude,
+            longitude,
+            ativa: definirAtiva,
+            criado_em: new Date().toISOString()
+        };
+        localizacoesCadastradas.push(novaLocalizacao);
+        salvarStorageSeguro(STORAGE_LOCALIZACOES, localizacoesCadastradas);
+        if (definirAtiva) {
+            try {
+                localStorage.setItem(STORAGE_LOCAL_ATIVA_ID, String(novaLocalizacao.id));
+            } catch {
+                // Ignora erro
+            }
+        }
+        sincronizarEstadoLocalizacoesUI();
+    }
+
+    if (inputNome) inputNome.value = "";
+    if (inputLat) inputLat.value = "";
+    if (inputLon) inputLon.value = "";
+    if (mapa && marcadorCaptura) {
+        mapa.removeLayer(marcadorCaptura);
+        marcadorCaptura = null;
+    }
+
+    renderizarSelectLocalizacaoAtiva(novaLocalizacao.id);
+    exibirFeedback(
+        "feedbackLocalizacao",
+        definirAtiva
+            ? `Localização "${nome}" cadastrada e definida no site para as próximas leituras!`
+            : `Localização "${nome}" cadastrada com sucesso!`,
+        "sucesso"
+    );
+}
+
+async function aoSubmeterDefinirLocalizacaoAtiva(evento) {
+    evento.preventDefault();
+    const select = pegarElemento("selectLocalizacaoAtiva");
+    const idEscolhido = select?.value;
+    if (!idEscolhido) {
+        exibirFeedback("feedbackLocalAtiva", "Cadastre ou selecione uma localização.", "erro");
+        return;
+    }
+    await definirLocalizacaoAtivaPorId(idEscolhido);
+}
+
+async function excluirLocalizacaoPorId(id) {
+    if (!rotaLocalizacoesIndisponivel) {
+        try {
+            await enviarJSON(`${API_URL}/localizacoes/${encodeURIComponent(id)}`, "DELETE");
+            await carregarLocalizacoes();
+            await buscarDadosAtuais();
+            await buscarHistorico();
+            exibirFeedback("feedbackLocalizacao", "Localização removida.", "sucesso");
+            return;
+        } catch (erro) {
+            if (erro.status !== 404) {
+                rotaLocalizacoesIndisponivel = true;
+            }
+        }
+    }
+
+    localizacoesCadastradas = localizacoesCadastradas.filter(l => String(l.id) !== String(id));
+    if (localStorage.getItem(STORAGE_LOCAL_ATIVA_ID) === String(id)) {
+        localStorage.removeItem(STORAGE_LOCAL_ATIVA_ID);
+    }
+    salvarStorageSeguro(STORAGE_LOCALIZACOES, localizacoesCadastradas);
+    sincronizarEstadoLocalizacoesUI();
+    historico = historicoBruto.map(item => enriquecerLeituraComLocalizacao(item, false));
+    atualizarTabelaHistorico();
+    exibirFeedback("feedbackLocalizacao", "Localização removida.", "sucesso");
+}
+
+function usarGPSAtual() {
+    if (!("geolocation" in navigator)) {
+        exibirFeedback("feedbackLocalizacao", "Geolocalização não suportada neste navegador.", "erro");
+        return;
+    }
+
+    exibirFeedback("feedbackLocalizacao", "Obtendo coordenadas do dispositivo...", "sucesso");
+    navigator.geolocation.getCurrentPosition(
+        posicao => {
+            const lat = Number(posicao.coords.latitude.toFixed(6));
+            const lon = Number(posicao.coords.longitude.toFixed(6));
+            const inputLat = pegarElemento("inputLatitude");
+            const inputLon = pegarElemento("inputLongitude");
+            if (inputLat) inputLat.value = lat;
+            if (inputLon) inputLon.value = lon;
+            exibirFeedback("feedbackLocalizacao", `GPS preenchido: ${lat}, ${lon}`, "sucesso");
+        },
+        () => {
+            exibirFeedback("feedbackLocalizacao", "Não foi possível obter o GPS. Digite ou clique no mapa.", "erro");
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+    );
+}
+
+function desativarCapturaMapa() {
+    capturaCliqueMapaAtiva = false;
+    const btn = pegarElemento("btnSelecionarMapa");
+    if (btn) {
+        btn.classList.remove("captura_ativa");
+        btn.textContent = "Capturar clique no mapa";
+    }
+}
+
+function alternarCapturaMapa() {
+    if (capturaCliqueMapaAtiva) {
+        desativarCapturaMapa();
+        return;
+    }
+
+    capturaCliqueMapaAtiva = true;
+    const btn = pegarElemento("btnSelecionarMapa");
+    if (btn) {
+        btn.classList.add("captura_ativa");
+        btn.textContent = "Clique em um ponto no mapa...";
+    }
+
+    exibirFeedback("feedbackLocalizacao", "Clique no mapa abaixo para capturar latitude e longitude.", "sucesso");
+    const elMapa = pegarElemento("mapaEstacao");
+    if (elMapa) {
+        elMapa.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+}
+
+function inicializarGestaoLocalizacoes() {
+    const formLocal = pegarElemento("formCadastroLocalizacao");
+    if (formLocal) {
+        formLocal.addEventListener("submit", aoSubmeterCadastroLocalizacao);
+    }
+
+    const formAtiva = pegarElemento("formDefinirLocalizacaoAtiva");
+    if (formAtiva) {
+        formAtiva.addEventListener("submit", aoSubmeterDefinirLocalizacaoAtiva);
+    }
+
+    const btnGPS = pegarElemento("btnUsarGPS");
+    if (btnGPS) {
+        btnGPS.addEventListener("click", usarGPSAtual);
+    }
+
+    const btnMapa = pegarElemento("btnSelecionarMapa");
+    if (btnMapa) {
+        btnMapa.addEventListener("click", alternarCapturaMapa);
+    }
+
+    const listaLocais = pegarElemento("listaLocalizacoes");
+    if (listaLocais) {
+        listaLocais.addEventListener("click", evento => {
+            const botao = evento.target.closest("button[data-acao]");
+            if (!botao) return;
+            const id = botao.getAttribute("data-id");
+            const acao = botao.getAttribute("data-acao");
+
+            if (acao === "ativar-local") {
+                definirLocalizacaoAtivaPorId(id);
+            } else if (acao === "mapa-local") {
+                const loc = localizacoesCadastradas.find(l => String(l.id) === String(id));
+                if (loc) {
+                    atualizarMapa(loc.latitude, loc.longitude, loc.nome);
+                    texto("localizacaoMapa", loc.nome);
+                    texto("latitudeEstacao", Number(loc.latitude).toFixed(5));
+                    texto("longitudeEstacao", Number(loc.longitude).toFixed(5));
+                    pegarElemento("mapaEstacao")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    if (marcadorEstacao) {
+                        marcadorEstacao.openPopup();
+                    }
+                }
+            } else if (acao === "excluir-local") {
+                excluirLocalizacaoPorId(id);
+            }
+        });
+    }
+
+    const selectFiltro = pegarElemento("filtroLocalizacaoHistorico");
+    if (selectFiltro) {
+        selectFiltro.addEventListener("change", () => {
+            filtroLocalizacaoSelecionado = selectFiltro.value || "todas";
+            atualizarLocalizacao(dadosAtuais);
+            atualizarResumoPeriodo();
+            atualizarGraficos();
+            atualizarTabelaHistorico();
+        });
+    }
 }
 
 /*dados atuais — API*/
@@ -1111,6 +1846,7 @@ async function buscarDadosAtuais() {
 /*atualização geral*/
 
 async function atualizarTudo() {
+    await carregarLocalizacoes();
     await buscarDadosAtuais();
     await buscarHistorico();
 }
@@ -1121,11 +1857,12 @@ function iniciar() {
     atualizarTema();
 
     /*
-     * Primeiro cria o mapa.
+     * Primeiro cria o mapa e inicializa os formulários de localização.
      * Depois busca os dados da API.
      */
 
     inicializarMapa();
+    inicializarGestaoLocalizacoes();
     atualizarTudo();
 
     setInterval(
