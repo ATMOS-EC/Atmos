@@ -343,8 +343,9 @@ def obter_leituras_completas():
         except Exception:
             pass
 
-    # 3. Leitura Analógica do MQ (Gás)
+    # 3. Leitura Analógica do MQ (Gás) convertida de ADC 12-bit (0..4095) para escala IQA (0..120)
     raw_gas = adc_gas.read()
+    iqa_ar = round((min(max(raw_gas, 0), 4095) / 4095.0) * 120.0, 2)
 
     # 4. Leitura Analógica do LDR (Luz)
     raw_ldr = adc_ldr.read()
@@ -354,7 +355,7 @@ def obter_leituras_completas():
         "temperatura": temp if temp is not None else 23.50,
         "umidade": umid if umid is not None else 50.00,
         "pressao": pressao if pressao is not None else 1013.25,
-        "qualidade_ar": float(raw_gas),
+        "qualidade_ar": iqa_ar,
         "luminosidade": int(raw_ldr),
         "chuva": 0
     }
@@ -387,7 +388,7 @@ def executar():
                 print(f"💧 Umidade     : {payload['umidade']} % (Aguardando resposta do DHT no GPIO 4...)")
 
             print(f"⏱️  Pressão     : {payload['pressao']} hPa {'(BMP180/BMP280 Real)' if bmp_ok else '(BMP Desconectado)'}")
-            print(f"💨 Gás / Ar    : {payload['qualidade_ar']} (ADC Bruto GPIO 35 - MQ)")
+            print(f"💨 Qualidade Ar: {payload['qualidade_ar']} IQA (GPIO 35 - MQ)")
             print(f"☀️ Luminosidade: {payload['luminosidade']} (ADC Bruto GPIO 32 - LDR)")
 
             if wlan.isconnected():

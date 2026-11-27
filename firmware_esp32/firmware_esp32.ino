@@ -140,9 +140,9 @@ void loop() {
     }
 
     // 3. Leitura do Sensor de Gás / Qualidade do Ar (MQ-135)
-    // Leitura ADC de 12 bits (0 a 4095). Escala linear para índice de telemetria
+    // Converte leitura ADC de 12 bits (0 a 4095) para escala IQA (0 a 120)
     int rawGas = analogRead(PIN_GAS_MQ);
-    float qualidadeAr = (float)rawGas;
+    float qualidadeAr = ((float)constrain(rawGas, 0, 4095) / 4095.0F) * 120.0F;
 
     // 4. Leitura do Sensor de Luminosidade (LDR)
     int luminosidade = analogRead(PIN_LDR);

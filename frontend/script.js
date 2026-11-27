@@ -91,6 +91,17 @@ function mostrar(id, mostrar = true) {
     }
 }
 
+function normalizarQualidadeAr(valor) {
+    const n = Number(valor);
+    if (!Number.isFinite(n)) {
+        return NaN;
+    }
+    if (n > 150) {
+        return Number(((Math.min(Math.max(n, 0), 4095) / 4095) * 120).toFixed(1));
+    }
+    return n;
+}
+
 function numero(valor, casas = 1) {
     const numero = Number(valor);
 
@@ -476,7 +487,11 @@ function atualizarDadosAtuais(dadosBrutos) {
     const dados = enriquecerLeituraComLocalizacao(dadosBrutos, true);
     dadosAtuais = dados;
 
-    const valorGas = dados.qualidadeAr !== undefined ? dados.qualidadeAr : dados.qualidade_ar;
+    const valorGas = normalizarQualidadeAr(
+        dados.qualidadeAr !== undefined ? dados.qualidadeAr : dados.qualidade_ar
+    );
+    dados.qualidadeAr = valorGas;
+    dados.qualidade_ar = valorGas;
 
     // 1. Destaque principal
     texto("temperaturaDestaque", `${numero(dados.temperatura)} °C`);
@@ -754,7 +769,9 @@ function verificarAlertas() {
     const temperatura = Number(dadosAtuais.temperatura);
     const umidade = Number(dadosAtuais.umidade);
     const pressao = Number(dadosAtuais.pressao);
-    const qualidadeAr = Number(dadosAtuais.qualidadeAr);
+    const qualidadeAr = normalizarQualidadeAr(
+        dadosAtuais.qualidadeAr !== undefined ? dadosAtuais.qualidadeAr : dadosAtuais.qualidade_ar
+    );
 
     /*qualidade do ar*/
 
@@ -1283,7 +1300,9 @@ function atualizarTabelaHistorico() {
     const ultimas = base.slice(-limiteLinhas).reverse();
     tbody.innerHTML = ultimas.map(item => {
         const data = item.data_hora || item.data || item.timestamp || item.created_at;
-        const valorGas = item.qualidadeAr !== undefined ? item.qualidadeAr : item.qualidade_ar;
+        const valorGas = normalizarQualidadeAr(
+            item.qualidadeAr !== undefined ? item.qualidadeAr : item.qualidade_ar
+        );
         const temLocal =
             Boolean(item.localizacao) &&
             Number.isFinite(Number(item.latitude)) &&

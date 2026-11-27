@@ -272,6 +272,21 @@ class AtmosVerificationTests(unittest.TestCase):
             validado = DadosSensores(**json.loads(json.dumps(montado)))
             self.assertEqual(validado.estacao_id, "ATMOS-SIM-01")
 
+    def test_06_conversao_adc_bruto_para_iqa(self):
+        leitura_controller.receber_dados(
+            DadosSensores(
+                estacao_id="ATMOS-01",
+                temperatura=23.2,
+                umidade=77.0,
+                pressao=923.89,
+                qualidade_ar=2126.0,
+                luminosidade=166,
+            )
+        )
+        atual = leitura_controller.dados_atuais("ATMOS-01")
+        self.assertLess(atual["qualidadeAr"], 100.0)
+        self.assertAlmostEqual(atual["qualidadeAr"], 62.3, places=1)
+
 
 if __name__ == "__main__":
     unittest.main()
